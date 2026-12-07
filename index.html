@@ -212,7 +212,7 @@
 追蹤</button>
       </div>
     </div>
-    <div id="loading" class="show">載入展品庫…</div>
+    <div id="loading" aria-hidden="true"></div>
     <video id="webcam" playsinline muted></video>
   </main>
   <div id="toast"></div>
@@ -283,7 +283,6 @@
 
   let targetX = 0, targetY = 0, targetZ = initialCamZ;
   const clock = new THREE.Clock();
-  const loadingEl = $('loading');
   const startBtn = $('startBtn');
   const videoElement = $('webcam');
 
@@ -366,14 +365,7 @@
       new THREE.GLTFLoader().load(
         url,
         resolve,
-        (xhr) => {
-          if (!xhr) return;
-          if (xhr.total > 0) {
-            loadingEl.textContent = '載入模型 ' + Math.min(99, Math.round((xhr.loaded / xhr.total) * 100)) + '%';
-          } else if (xhr.loaded > 0) {
-            loadingEl.textContent = '載入中 ' + (xhr.loaded / 1024 / 1024).toFixed(1) + ' MB';
-          }
-        },
+        undefined,
         reject
       );
     });
@@ -777,11 +769,6 @@
     const slot = manifest.slots[key];
     if (!slot?.file) return;
     loadingModel = true;
-    const hasModel = modelRoot.children.length > 0;
-    if (!hasModel) {
-      loadingEl.textContent = '載入中…';
-      loadingEl.classList.add('show');
-    }
     try {
       const url = resolveUrl(slot.file);
       // 過場與載入並行：融化先到 0.5 待機，模型好再接 0.5→1
@@ -791,7 +778,6 @@
       toast('載入失敗');
       if (meltFx) { meltFx.active = false; meltFx = null; }
     } finally {
-      loadingEl.classList.remove('show');
       loadingModel = false;
       startBtn.disabled = false;
       $('startWrap').classList.add('ready');
@@ -959,7 +945,6 @@
   async function boot() {
     try {
       resize();
-      loadingEl.textContent = '讀取展品庫…';
       manifest = await fetchManifest();
       renderSlotHud();
       // HDR 背景載，不擋首模
@@ -971,7 +956,6 @@
       envP.catch(() => {});
     } catch (err) {
       console.error(err);
-      loadingEl.textContent = '展品庫載入失敗';
       toast(err?.message || String(err));
     }
   }
