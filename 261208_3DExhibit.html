@@ -242,7 +242,7 @@
   let currentSlot = '1';
   let loadingModel = false;
   const MELT_SEC = 3.4;
-  const MELT_BUILD = 'fbo-melt-261208p';
+  const MELT_BUILD = 'fbo-melt-261208q';
   let meltFx = null; // { active, t, duration, fromObjs, toObj, resolve }
 
   const scene = new THREE.Scene();
@@ -454,62 +454,55 @@
     uProgress: { value: 0 },
     uEdge: { value: 0.12 }
   };
+  const meltVertShader = [
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vUv = uv;',
+    '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+  const meltFragShader = [
+    'precision highp float;',
+    'uniform sampler2D tFrom;',
+    'uniform sampler2D tTo;',
+    'uniform float uProgress;',
+    'uniform float uEdge;',
+    'varying vec2 vUv;',
+    'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
+    'float noise(vec2 p) {',
+    '  vec2 i = floor(p);',
+    '  vec2 f = fract(p);',
+    '  float a = hash(i);',
+    '  float b = hash(i + vec2(1.0, 0.0));',
+    '  float c = hash(i + vec2(0.0, 1.0));',
+    '  float d = hash(i + vec2(1.0, 1.0));',
+    '  vec2 u = f * f * (3.0 - 2.0 * f);',
+    '  return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;',
+    '}',
+    'float fbm(vec2 p) {',
+    '  float v = 0.0;',
+    '  float a = 0.5;',
+    '  for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.02; a *= 0.5; }',
+    '  return v;',
+    '}',
+    'void main() {',
+    '  vec4 fromC = texture2D(tFrom, vUv);',
+    '  vec4 toC = texture2D(tTo, vUv);',
+    '  float n = fbm(vUv * 3.2 + vec2(0.17, 0.09));',
+    '  float edge = max(uEdge, 0.001);',
+    '  float t = uProgress * (1.0 + 2.0 * edge) - edge;',
+    '  float melt = smoothstep(n - edge, n + edge, t);',
+    '  float glow = smoothstep(0.0, 1.0, 1.0 - abs(melt - 0.5) * 2.0) * 0.08;',
+    '  vec3 rgb = mix(fromC.rgb, toC.rgb, melt) + vec3(glow * 0.35, glow * 0.22, glow * 0.08);',
+    '  gl_FragColor = vec4(rgb, 1.0);',
+    '}'
+  ].join('\n');
   const meltMat = new THREE.ShaderMaterial({
     uniforms: meltUniforms,
     depthTest: false,
     depthWrite: false,
-    vertexShader: 
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    ,
-    fragmentShader: 
-      precision highp float;
-      uniform sampler2D tFrom;
-      uniform sampler2D tTo;
-      uniform float uProgress;
-      uniform float uEdge;
-      varying vec2 vUv;
-
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-      }
-      float fbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 5; i++) {
-          v += a * noise(p);
-          p *= 2.02;
-          a *= 0.5;
-        }
-        return v;
-      }
-
-      void main() {
-        vec4 fromC = texture2D(tFrom, vUv);
-        vec4 toC = texture2D(tTo, vUv);
-        float n = fbm(vUv * 3.2 + vec2(0.17, 0.09));
-        float edge = max(uEdge, 0.001);
-        float t = uProgress * (1.0 + 2.0 * edge) - edge;
-        float melt = smoothstep(n - edge, n + edge, t);
-        // soft luminance bleed while melting
-        float glow = smoothstep(0.0, 1.0, 1.0 - abs(melt - 0.5) * 2.0) * 0.08;
-        vec3 rgb = mix(fromC.rgb, toC.rgb, melt) + vec3(glow * 0.35, glow * 0.22, glow * 0.08);
-        gl_FragColor = vec4(rgb, 1.0);
-      }
-    
+    vertexShader: meltVertShader,
+    fragmentShader: meltFragShader
   });
   const meltQuad = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), meltMat);
   meltScene.add(meltQuad);
