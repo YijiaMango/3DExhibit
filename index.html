@@ -98,18 +98,17 @@
     }
     #loading.show { opacity: 1; }
     #slotHud {
-      position: absolute;
-      left: 50%;
-      bottom: calc(4.25rem + var(--sab));
-      transform: translateX(-50%);
-      z-index: 25;
       display: flex;
-      gap: 0.35rem;
-      padding: 0.35rem 0.45rem;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      padding: 0.2rem 0.35rem;
       border-radius: 9999px;
-      background: rgba(18, 16, 14, 0.72);
-      border: 1px solid rgba(61, 52, 43, 0.9);
-      backdrop-filter: blur(8px);
+      background: rgba(18, 16, 14, 0.55);
+      border: 1px solid rgba(61, 52, 43, 0.85);
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto;
     }
     .slot-key {
       width: 1.7rem;
@@ -162,12 +161,12 @@
         <div class="font-bold tracking-wider text-base sm:text-xl"><span class="text-white">Yijia</span> <span class="text-spot">3DExhibit</span></div>
         <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261208</div>
       </div>
+      <div id="slotHud" aria-label="展品槽位"></div>
     </div>
   </header>
 
   <main class="relative flex-1 min-h-0 overflow-hidden">
     <div id="viewport"></div>
-    <div id="slotHud" aria-label="展品槽位"></div>
     <div id="overlay">
       <button type="button" id="startBtn" disabled>開啟體驗</button>
     </div>
