@@ -317,10 +317,12 @@
 
   function updateTrackingFilter(dt) {
     const alpha = 1 - Math.exp(-FILTER_HZ * Math.max(dt, 0.001));
-    const confGate = faceSig.conf > 0.15 ? 1 : 0;
-    faceFilt.yaw = filterAxis(faceFilt.yaw, faceRaw.yaw * confGate, alpha, FILTER_DEADZONE);
-    faceFilt.pitch = filterAxis(faceFilt.pitch, faceRaw.pitch * confGate, alpha, FILTER_DEADZONE);
-    faceFilt.zoom = filterAxis(faceFilt.zoom, faceRaw.zoom * confGate, alpha, FILTER_DEADZONE * 0.8);
+    // 有臉才更新；丟失時凍結最後姿勢，不拉回正面
+    if (faceSig.conf > 0.12) {
+      faceFilt.yaw = filterAxis(faceFilt.yaw, faceRaw.yaw, alpha, FILTER_DEADZONE);
+      faceFilt.pitch = filterAxis(faceFilt.pitch, faceRaw.pitch, alpha, FILTER_DEADZONE);
+      faceFilt.zoom = filterAxis(faceFilt.zoom, faceRaw.zoom, alpha, FILTER_DEADZONE * 0.8);
+    }
     faceSig.yaw = faceFilt.yaw;
     faceSig.pitch = faceFilt.pitch;
     faceSig.zoom = faceFilt.zoom;
@@ -545,6 +547,7 @@
   }
 
   function softFrameObject(object3d) {
+    // 只置中新模幾何；保留目前相機／軌道角度（切換不復位）
     object3d.updateWorldMatrix(true, true);
     const box = new THREE.Box3().setFromObject(object3d);
     const size = box.getSize(new THREE.Vector3());
@@ -554,13 +557,16 @@
     object3d.position.z += -center.z;
     object3d.updateWorldMatrix(true, true);
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const prevZ = initialCamZ;
     framedHeight = Math.max(size.y, 0.0001);
     applyVerticalCoverFraming();
-    lookAt.set(0, 0, 0);
-    targetX = 0; targetY = 0; targetZ = initialCamZ;
-    camera.position.set(0, 0, initialCamZ);
-    modelRoot.position.set(0, 0, 0);
-    modelRoot.rotation.set(0, 0, 0);
+    if (prevZ > 0.0001) {
+      const scale = initialCamZ / prevZ;
+      targetX *= scale;
+      targetY *= scale;
+      targetZ *= scale;
+      camera.position.multiplyScalar(scale);
+    }
     const shadowSpan = maxDim * 2.4;
     sun.position.set(maxDim * 1.8, maxDim * 2.8, maxDim * 1.2);
     sun.target.position.set(0, 0, 0);
@@ -844,10 +850,8 @@
   });
   faceMesh.onResults((results) => {
     if (!results.multiFaceLandmarks?.length) {
-      faceSig.conf *= 0.85;
-      faceRaw.yaw *= 0.9;
-      faceRaw.pitch *= 0.9;
-      faceRaw.zoom *= 0.9;
+      // 丟失追蹤：降 conf 但保留 faceRaw，姿勢不復位
+      faceSig.conf *= 0.92;
       return;
     }
     const landmarks = results.multiFaceLandmarks[0];
@@ -931,16 +935,10 @@
     camera.position.x += (targetX - camera.position.x) * CAM_LERP;
     camera.position.y += (targetY - camera.position.y) * CAM_LERP;
     camera.position.z += (targetZ - camera.position.z) * CAM_LERP;
-    const melting = !!(meltFx && meltFx.active);
-    if (!melting) {
-      const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
-      const modelPitch = orbitPitch * 0.35;
-      modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
-      modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
-    } else {
-      modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.15;
-      modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.15;
-    }
+    const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
+    const modelPitch = orbitPitch * 0.35;
+    modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
+    modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
     camera.lookAt(lookAt);
     if (!tickMelt(dt)) {
       renderer.setRenderTarget(null);
