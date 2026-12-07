@@ -66,21 +66,63 @@
       pointer-events: none;
     }
     #startWrap.hidden { display: none; }
+    .start-orbit {
+      position: relative;
+      width: 7.5rem;
+      height: 7.5rem;
+      display: grid;
+      place-items: center;
+    }
+    .start-wave {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(212, 161, 74, 0.55);
+      pointer-events: none;
+      animation: start-ripple 2.4s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+    }
+    .start-wave:nth-child(2) { animation-delay: 0.8s; }
+    .start-wave:nth-child(3) { animation-delay: 1.6s; }
+    @keyframes start-ripple {
+      0% { transform: scale(1); opacity: 0.7; }
+      70% { opacity: 0.2; }
+      100% { transform: scale(2.15); opacity: 0; }
+    }
     #startBtn {
       pointer-events: auto;
-      min-height: 2.75rem;
-      padding: 0.65rem 1.35rem;
-      border-radius: 9999px;
-      border: none;
-      background: #d4a14a;
+      position: relative;
+      z-index: 1;
+      width: 7.5rem;
+      height: 7.5rem;
+      padding: 0.5rem;
+      border-radius: 50%;
+      border: 2px solid rgba(212, 161, 74, 0.95);
+      background: radial-gradient(circle at 35% 30%, #e8c078 0%, #d4a14a 55%, #b8842f 100%);
       color: #12100e;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       font-weight: 700;
       letter-spacing: 0.08em;
-      white-space: nowrap;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      line-height: 1.35;
+      white-space: pre-line;
+      text-align: center;
+      box-shadow:
+        0 0 0 6px rgba(212, 161, 74, 0.12),
+        0 12px 32px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
     }
-    #startBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #startBtn:not(:disabled):hover {
+      transform: scale(1.04);
+      box-shadow:
+        0 0 0 8px rgba(212, 161, 74, 0.18),
+        0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+    #startBtn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      animation: none;
+    }
+    #startWrap:not(.ready) .start-wave { animation-play-state: paused; opacity: 0.25; }
+    #startWrap.ready .start-wave { animation-play-state: running; }
     #loading {
       position: absolute;
       inset: 0;
@@ -166,7 +208,13 @@
   <main class="relative flex-1 min-h-0 overflow-hidden">
     <div id="viewport"></div>
     <div id="startWrap">
-      <button type="button" id="startBtn" disabled>啟動追蹤</button>
+      <div class="start-orbit">
+        <span class="start-wave" aria-hidden="true"></span>
+        <span class="start-wave" aria-hidden="true"></span>
+        <span class="start-wave" aria-hidden="true"></span>
+        <button type="button" id="startBtn" disabled>啟動
+追蹤</button>
+      </div>
     </div>
     <div id="loading" class="show">載入展品庫…</div>
     <video id="webcam" playsinline muted></video>
@@ -473,6 +521,7 @@
       loadingEl.classList.remove('show');
       loadingModel = false;
       startBtn.disabled = false;
+      $('startWrap').classList.add('ready');
     }
   }
 
@@ -572,6 +621,7 @@
 
   startBtn.addEventListener('click', async () => {
     startBtn.disabled = true;
+    $('startWrap').classList.remove('ready');
     faceRest = null;
     restCalibLeft = REST_CALIB_FRAMES;
     faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
@@ -591,6 +641,7 @@
       console.error(err);
       toast('無法開啟相機');
       startBtn.disabled = false;
+      $('startWrap').classList.add('ready');
     }
   });
 
