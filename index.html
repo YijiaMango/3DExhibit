@@ -246,10 +246,9 @@
   let currentSlot = '1';
   let loadingModel = false;
   const TRI_COUNT = 1400;
-  const TRI_ACCENT = new THREE.Color(0xd4a14a);
-  const MORPH_OUT_SEC = 2.8;
-  const MORPH_IN_SEC = 3.0;
-  const MORPH_BUILD = 'tri-breeze-261208m';
+  const MORPH_SEC = 4.2;
+  const MORPH_BUILD = 'tri-glsl-color-261208n';
+  const texSampleCache = new WeakMap();
   let morphFx = null;
   let morphWaiters = [];
 
@@ -460,10 +459,66 @@
     });
   }
 
+  function getTexSampler(map) {
+    if (!map || !map.image) return null;
+    let entry = texSampleCache.get(map);
+    if (entry) return entry;
+    const img = map.image;
+    const w = img.width || img.videoWidth || 0;
+    const h = img.height || img.videoHeight || 0;
+    if (!w || !h) return null;
+    try {
+      const c = document.createElement('canvas');
+      c.width = Math.min(w, 512);
+      c.height = Math.min(h, 512);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      entry = { data: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      texSampleCache.set(map, entry);
+      return entry;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function sampleMapColor(map, u, v, out) {
+    const s = getTexSampler(map);
+    if (!s) return false;
+    let uu = u;
+    let vv = v;
+    if (map.flipY !== false) vv = 1 - vv;
+    uu = uu - Math.floor(uu);
+    vv = vv - Math.floor(vv);
+    const x = Math.min(s.w - 1, Math.max(0, (uu * s.w) | 0));
+    const y = Math.min(s.h - 1, Math.max(0, (vv * s.h) | 0));
+    const i = (y * s.w + x) * 4;
+    // 顯示用色彩（不做 linear），避免 ShaderMaterial 未經 outputEncoding 變黑
+    out.setRGB(s.data[i] / 255, s.data[i + 1] / 255, s.data[i + 2] / 255);
+    return true;
+  }
+
+  function vertAlbedo(mat, uvAttr, idx, base, tmp) {
+    tmp.copy(base);
+    if (uvAttr && mat && mat.map) {
+      const u = uvAttr.getX(idx);
+      const v = uvAttr.getY(idx);
+      if (sampleMapColor(mat.map, u, v, tmp)) {
+        if (mat.color) tmp.multiply(mat.color);
+        return tmp;
+      }
+    }
+    if (mat && mat.color) tmp.copy(mat.color);
+    return tmp;
+  }
+
   function sampleMeshTriangles(root, triCount) {
     const v0 = new THREE.Vector3();
     const v1 = new THREE.Vector3();
     const v2 = new THREE.Vector3();
+    const c0 = new THREE.Color();
+    const c1 = new THREE.Color();
+    const c2 = new THREE.Color();
+    const base = new THREE.Color();
     const faces = [];
     root.updateWorldMatrix(true, true);
     root.traverse((obj) => {
@@ -472,10 +527,13 @@
       const posAttr = geo.attributes.position;
       if (!posAttr) return;
       const colAttr = geo.attributes.color;
+      const uvAttr = geo.attributes.uv;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const base = (mats[0] && mats[0].color) ? mats[0].color.clone() : new THREE.Color(0xc8b896);
-      if (mats[0] && mats[0].emissive && mats[0].emissive.r + mats[0].emissive.g + mats[0].emissive.b > 0.01) {
-        base.lerp(mats[0].emissive, 0.3);
+      const mat0 = mats[0] || null;
+      base.set(0xc8b896);
+      if (mat0 && mat0.color) base.copy(mat0.color);
+      if (mat0 && mat0.emissive && mat0.emissive.r + mat0.emissive.g + mat0.emissive.b > 0.01) {
+        base.lerp(mat0.emissive, 0.25);
       }
       obj.updateWorldMatrix(true, false);
       const mw = obj.matrixWorld;
@@ -483,11 +541,14 @@
         v0.fromBufferAttribute(posAttr, ia).applyMatrix4(mw);
         v1.fromBufferAttribute(posAttr, ib).applyMatrix4(mw);
         v2.fromBufferAttribute(posAttr, ic).applyMatrix4(mw);
-        let c0 = base, c1 = base, c2 = base;
         if (colAttr) {
-          c0 = new THREE.Color().fromBufferAttribute(colAttr, ia);
-          c1 = new THREE.Color().fromBufferAttribute(colAttr, ib);
-          c2 = new THREE.Color().fromBufferAttribute(colAttr, ic);
+          c0.fromBufferAttribute(colAttr, ia);
+          c1.fromBufferAttribute(colAttr, ib);
+          c2.fromBufferAttribute(colAttr, ic);
+        } else {
+          vertAlbedo(mat0, uvAttr, ia, base, c0);
+          vertAlbedo(mat0, uvAttr, ib, base, c1);
+          vertAlbedo(mat0, uvAttr, ic, base, c2);
         }
         faces.push(
           v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z,
@@ -519,9 +580,7 @@
         pos[o + 3] = s; pos[o + 4] = -s; pos[o + 5] = 0;
         pos[o + 6] = 0; pos[o + 7] = s; pos[o + 8] = 0;
         for (let k = 0; k < 9; k += 3) {
-          col[o + k] = TRI_ACCENT.r;
-          col[o + k + 1] = TRI_ACCENT.g;
-          col[o + k + 2] = TRI_ACCENT.b;
+          col[o + k] = 0.83; col[o + k + 1] = 0.63; col[o + k + 2] = 0.29;
         }
       }
       return { pos, col };
@@ -538,164 +597,164 @@
     return { pos, col };
   }
 
-  function buildBreezeTargets(fromPos, triCount, box) {
+  function buildWindAttr(fromPos, toPos, triCount, box) {
     const size = box.getSize(new THREE.Vector3());
     const extent = Math.max(size.x, size.y, size.z, 0.4);
-    const drift = extent * 0.52;
-    const out = new Float32Array(fromPos.length);
-    const q = new THREE.Quaternion();
-    const axis = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const c = new THREE.Vector3();
+    const drift = extent * 0.48;
+    const wind = new Float32Array(triCount * 4); // xyz drift + face inflate
+    const c0 = new THREE.Vector3();
+    const c1 = new THREE.Vector3();
     for (let i = 0; i < triCount; i++) {
       const o = i * 9;
-      c.set(
+      c0.set(
         (fromPos[o] + fromPos[o + 3] + fromPos[o + 6]) / 3,
         (fromPos[o + 1] + fromPos[o + 4] + fromPos[o + 7]) / 3,
         (fromPos[o + 2] + fromPos[o + 5] + fromPos[o + 8]) / 3
       );
-      const windX = (Math.random() - 0.42) * drift;
-      const windY = (Math.random() * 0.55 + 0.15) * drift;
-      const windZ = (Math.random() - 0.5) * drift * 0.85;
-      axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-      q.setFromAxisAngle(axis, (Math.random() - 0.5) * 0.85);
-      const faceScale = 1.55 + Math.random() * 0.85; // 拉開三角面縫隙，避免看起來像粒子
-      for (let v = 0; v < 3; v++) {
-        const vo = o + v * 3;
-        p.set(fromPos[vo] - c.x, fromPos[vo + 1] - c.y, fromPos[vo + 2] - c.z);
-        p.applyQuaternion(q);
-        p.multiplyScalar(faceScale);
-        out[vo] = c.x + p.x + windX;
-        out[vo + 1] = c.y + p.y + windY;
-        out[vo + 2] = c.z + p.z + windZ;
-      }
+      c1.set(
+        (toPos[o] + toPos[o + 3] + toPos[o + 6]) / 3,
+        (toPos[o + 1] + toPos[o + 4] + toPos[o + 7]) / 3,
+        (toPos[o + 2] + toPos[o + 5] + toPos[o + 8]) / 3
+      );
+      // mid-point breeze away from path
+      const mx = (c0.x + c1.x) * 0.5;
+      const my = (c0.y + c1.y) * 0.5;
+      const mz = (c0.z + c1.z) * 0.5;
+      wind[i * 4] = (Math.random() - 0.42) * drift + (c0.x - mx) * 0.15;
+      wind[i * 4 + 1] = (Math.random() * 0.55 + 0.2) * drift;
+      wind[i * 4 + 2] = (Math.random() - 0.5) * drift * 0.85;
+      wind[i * 4 + 3] = 0.55 + Math.random() * 0.9; // inflate
     }
-    return out;
+    return wind;
   }
 
-  function buildAccentColors(fromCol, triCount) {
-    const out = new Float32Array(fromCol.length);
-    for (let i = 0; i < triCount; i++) {
-      const o = i * 9;
-      const mix = 0.25 + Math.random() * 0.45;
-      for (let v = 0; v < 3; v++) {
-        const vo = o + v * 3;
-        out[vo] = fromCol[vo] * (1 - mix) + TRI_ACCENT.r * mix;
-        out[vo + 1] = fromCol[vo + 1] * (1 - mix) + TRI_ACCENT.g * mix;
-        out[vo + 2] = fromCol[vo + 2] * (1 - mix) + TRI_ACCENT.b * mix;
-      }
-    }
-    return out;
-  }
-
-  function createMorphTris(fromPos, fromCol) {
+  function createMorphTrisGLSL(fromPos, fromCol, toPos, toCol, wind) {
     disposeMorphFx();
+    const vertCount = TRI_COUNT * 3;
+    const posFrom = new Float32Array(fromPos);
+    const posTo = new Float32Array(toPos);
+    const colFrom = new Float32Array(fromCol);
+    const colTo = new Float32Array(toCol);
+    const stagger = new Float32Array(vertCount);
+    const phase = new Float32Array(vertCount);
+    const windAttr = new Float32Array(vertCount * 4);
+    for (let i = 0; i < TRI_COUNT; i++) {
+      const st = Math.random() * 0.38;
+      const ph = Math.random() * Math.PI * 2;
+      for (let v = 0; v < 3; v++) {
+        const vi = i * 3 + v;
+        stagger[vi] = st;
+        phase[vi] = ph;
+        windAttr[vi * 4] = wind[i * 4];
+        windAttr[vi * 4 + 1] = wind[i * 4 + 1];
+        windAttr[vi * 4 + 2] = wind[i * 4 + 2];
+        windAttr[vi * 4 + 3] = wind[i * 4 + 3];
+      }
+    }
+
     const geo = new THREE.BufferGeometry();
-    const pos = new Float32Array(fromPos);
-    const col = new Float32Array(fromCol);
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      metalness: 0.08,
-      roughness: 0.55,
-      emissive: new THREE.Color(0x3a2a12),
-      emissiveIntensity: 0.35,
-      side: THREE.DoubleSide,
+    geo.setAttribute('position', new THREE.BufferAttribute(posFrom.slice(), 3)); // placeholder
+    geo.setAttribute('positionFrom', new THREE.BufferAttribute(posFrom, 3));
+    geo.setAttribute('positionTo', new THREE.BufferAttribute(posTo, 3));
+    geo.setAttribute('colorFrom', new THREE.BufferAttribute(colFrom, 3));
+    geo.setAttribute('colorTo', new THREE.BufferAttribute(colTo, 3));
+    geo.setAttribute('aStagger', new THREE.BufferAttribute(stagger, 1));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+    geo.setAttribute('aWind', new THREE.BufferAttribute(windAttr, 4));
+
+    const mat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 1,
       depthWrite: true,
-      envMapIntensity: 0.55
+      side: THREE.DoubleSide,
+      uniforms: {
+        uProgress: { value: 0 },
+        uOpacity: { value: 1 },
+        uTime: { value: 0 }
+      },
+      vertexShader: `
+        attribute vec3 positionFrom;
+        attribute vec3 positionTo;
+        attribute vec3 colorFrom;
+        attribute vec3 colorTo;
+        attribute float aStagger;
+        attribute float aPhase;
+        attribute vec4 aWind;
+        uniform float uProgress;
+        uniform float uTime;
+        varying vec3 vColor;
+        varying float vShade;
+
+        float ease(float t) {
+          return 0.5 - 0.5 * cos(3.14159265 * clamp(t, 0.0, 1.0));
+        }
+
+        void main() {
+          float local = ease((uProgress - aStagger) / (1.0 - 0.38));
+          vec3 fromP = positionFrom;
+          vec3 toP = positionTo;
+          // face inflate mid-flight for readable triangles
+          vec3 midFrom = fromP; // approx; true centroid not per-vertex — inflate along wind.w via offset from lerp path
+          vec3 base = mix(fromP, toP, local);
+          float belly = sin(local * 3.14159265);
+          vec3 wind = aWind.xyz * belly;
+          // micro breeze
+          wind.x += sin(uTime * 1.05 + aPhase) * 0.02 * belly;
+          wind.y += cos(uTime * 0.9 + aPhase * 1.2) * 0.014 * belly;
+          // inflate away from segment center approx using wind.w
+          vec3 centerish = mix(fromP, toP, 0.5);
+          base += (fromP - centerish) * (aWind.w * belly * 0.85);
+          base += wind;
+          vColor = mix(colorFrom, colorTo, local);
+          vShade = 0.78 + 0.22 * belly;
+          vec4 mv = modelViewMatrix * vec4(base, 1.0);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform float uOpacity;
+        varying vec3 vColor;
+        varying float vShade;
+        void main() {
+          vec3 c = vColor * vShade;
+          // keep colors vivid in sRGB-ish output
+          gl_FragColor = vec4(c, uOpacity);
+        }
+      `
     });
+
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
     scene.add(mesh);
     console.info('[3DExhibit]', MORPH_BUILD);
-    const stagger = new Float32Array(TRI_COUNT);
-    const phase = new Float32Array(TRI_COUNT);
-    for (let i = 0; i < TRI_COUNT; i++) {
-      stagger[i] = Math.random() * 0.42;
-      phase[i] = Math.random() * Math.PI * 2;
-    }
+
     morphFx = {
       mesh,
       geo,
       mat,
-      pos,
-      col,
-      fromPos: new Float32Array(fromPos),
-      toPos: new Float32Array(fromPos),
-      fromCol: new Float32Array(fromCol),
-      toCol: new Float32Array(fromCol),
-      phase: 'idle',
+      phase: 'run',
       t: 0,
-      duration: MORPH_OUT_SEC,
-      stagger,
-      phaseOff: phase,
-      windT: 0
+      duration: MORPH_SEC,
+      fadeOut: false
     };
     return morphFx;
-  }
-
-  function startMorphPhase(phase, toPos, toCol, duration) {
-    if (!morphFx) return;
-    morphFx.phase = phase;
-    morphFx.t = 0;
-    morphFx.duration = duration;
-    morphFx.fromPos.set(morphFx.pos);
-    morphFx.fromCol.set(morphFx.col);
-    morphFx.toPos.set(toPos);
-    morphFx.toCol.set(toCol);
-    for (let i = 0; i < TRI_COUNT; i++) morphFx.stagger[i] = Math.random() * 0.42;
   }
 
   function tickMorph(dt) {
     if (!morphFx || morphFx.phase === 'idle') return;
     morphFx.t += dt;
-    morphFx.windT += dt;
     const u = Math.min(1, morphFx.t / morphFx.duration);
-    const pos = morphFx.pos;
-    const col = morphFx.col;
-    const fp = morphFx.fromPos;
-    const tp = morphFx.toPos;
-    const fc = morphFx.fromCol;
-    const tc = morphFx.toCol;
-    const st = morphFx.stagger;
-    const ph = morphFx.phaseOff;
-    const windAmp = morphFx.phase === 'dissolve' ? (1 - easeInOutSine(u)) * 0.045 : easeInOutSine(1 - u) * 0.022;
-    const staggerSpan = 0.42;
-    for (let i = 0; i < TRI_COUNT; i++) {
-      const local = Math.min(1, Math.max(0, (u - st[i]) / (1 - staggerSpan)));
-      const e = easeInOutSine(local);
-      const o = i * 9;
-      const w = Math.sin(morphFx.windT * 1.1 + ph[i]) * windAmp;
-      const w2 = Math.cos(morphFx.windT * 0.85 + ph[i] * 1.3) * windAmp * 0.7;
-      for (let k = 0; k < 9; k++) {
-        pos[o + k] = fp[o + k] + (tp[o + k] - fp[o + k]) * e;
-        col[o + k] = fc[o + k] + (tc[o + k] - fc[o + k]) * e;
-      }
-      // micro breeze on each vertex
-      for (let v = 0; v < 3; v++) {
-        const vo = o + v * 3;
-        pos[vo] += w;
-        pos[vo + 1] += w2 * 0.6;
-        pos[vo + 2] += w * 0.45;
-      }
-    }
-    morphFx.geo.attributes.position.needsUpdate = true;
-    morphFx.geo.attributes.color.needsUpdate = true;
-    if (morphFx.phase === 'dissolve') {
-      morphFx.mat.opacity = 1 - easeInOutSine(u) * 0.12;
-    } else if (morphFx.phase === 'reform') {
-      morphFx.mat.opacity = 0.88 + easeInOutSine(u) * 0.12;
+    morphFx.mat.uniforms.uProgress.value = u;
+    morphFx.mat.uniforms.uTime.value += dt;
+    if (morphFx.fadeOut) {
+      morphFx.mat.uniforms.uOpacity.value = Math.max(0, 1 - easeInOutSine(u));
+    } else {
+      // soft ends: never drop color opacity in the middle
+      const edge = u < 0.08 ? easeInOutSine(u / 0.08) : (u > 0.92 ? easeInOutSine((1 - u) / 0.08) : 1);
+      morphFx.mat.uniforms.uOpacity.value = 0.92 + 0.08 * edge;
     }
     if (u >= 1) {
       morphFx.phase = 'idle';
-      morphFx.mat.opacity = 1;
       notifyMorphWaiters();
     }
   }
@@ -755,23 +814,25 @@
 
     const oldSample = sampleMeshTriangles(modelRoot, TRI_COUNT);
     const oldBox = new THREE.Box3().setFromObject(modelRoot);
-    createMorphTris(oldSample.pos, oldSample.col);
-    modelRoot.children.forEach((c) => { c.visible = false; });
 
-    const breezePos = buildBreezeTargets(oldSample.pos, TRI_COUNT, oldBox);
-    const breezeCol = buildAccentColors(oldSample.col, TRI_COUNT);
-    startMorphPhase('dissolve', breezePos, breezeCol, MORPH_OUT_SEC);
-    await waitMorphIdle();
-
+    // 先就位新模（隱藏）再採樣目標色／形，全程舊色→新色漸變
     clearModel();
     newModel.visible = false;
     modelRoot.add(newModel);
     softFrameObject(newModel);
     const newSample = sampleMeshTriangles(newModel, TRI_COUNT);
-    startMorphPhase('reform', newSample.pos, newSample.col, MORPH_IN_SEC);
-    await waitMorphIdle();
+    const wind = buildWindAttr(oldSample.pos, newSample.pos, TRI_COUNT, oldBox);
+    createMorphTrisGLSL(oldSample.pos, oldSample.col, newSample.pos, newSample.col, wind);
+    await waitMorphIdle(8000);
 
     newModel.visible = true;
+    if (morphFx) {
+      morphFx.fadeOut = true;
+      morphFx.phase = 'run';
+      morphFx.t = 0;
+      morphFx.duration = 0.55;
+      await waitMorphIdle(2000);
+    }
     disposeMorphFx();
   }
 
