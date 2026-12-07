@@ -245,6 +245,10 @@
   let manifest = null;
   let currentSlot = '1';
   let loadingModel = false;
+  const PARTICLE_COUNT = 9000;
+  const GRID_ACCENT = new THREE.Color(0xd4a14a);
+  let morphFx = null;
+  let morphWaiters = [];
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
@@ -424,6 +428,320 @@
     }
   }
 
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function disposeMorphFx() {
+    if (!morphFx) return;
+    scene.remove(morphFx.points);
+    morphFx.geo.dispose();
+    morphFx.mat.dispose();
+    morphFx = null;
+    notifyMorphWaiters();
+  }
+
+  function notifyMorphWaiters() {
+    const list = morphWaiters.splice(0);
+    list.forEach((fn) => fn());
+  }
+
+  function waitMorphIdle() {
+    if (!morphFx || morphFx.phase === 'idle') return Promise.resolve();
+    return new Promise((resolve) => { morphWaiters.push(resolve); });
+  }
+
+  function sampleObjectParticles(root, count) {
+    const tmp = new THREE.Vector3();
+    const raw = [];
+    root.updateWorldMatrix(true, true);
+    root.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      const posAttr = obj.geometry.attributes.position;
+      if (!posAttr) return;
+      const colAttr = obj.geometry.attributes.color;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const base = (mats[0] && mats[0].color) ? mats[0].color.clone() : new THREE.Color(0xc8b896);
+      const emissive = (mats[0] && mats[0].emissive) ? mats[0].emissive : null;
+      if (emissive && emissive.r + emissive.g + emissive.b > 0.01) {
+        base.lerp(emissive, 0.35);
+      }
+      obj.updateWorldMatrix(true, false);
+      const stride = Math.max(1, Math.floor(posAttr.count / Math.max(32, count)));
+      for (let i = 0; i < posAttr.count; i += stride) {
+        tmp.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+        let r = base.r, g = base.g, b = base.b;
+        if (colAttr) {
+          r = colAttr.getX(i); g = colAttr.getY(i); b = colAttr.getZ(i);
+          if (colAttr.itemSize > 3 || (obj.geometry.attributes.color && obj.material?.vertexColors)) {
+            // keep vertex color
+          }
+        }
+        raw.push(tmp.x, tmp.y, tmp.z, r, g, b);
+      }
+    });
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const vertCount = raw.length / 6;
+    if (vertCount <= 0) {
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 0.4;
+        pos[i * 3 + 1] = (Math.random() - 0.5) * 0.4;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * 0.4;
+        col[i * 3] = GRID_ACCENT.r;
+        col[i * 3 + 1] = GRID_ACCENT.g;
+        col[i * 3 + 2] = GRID_ACCENT.b;
+      }
+      return { pos, col };
+    }
+    for (let i = 0; i < count; i++) {
+      const src = Math.floor((i / count) * vertCount) % vertCount;
+      const o = src * 6;
+      pos[i * 3] = raw[o];
+      pos[i * 3 + 1] = raw[o + 1];
+      pos[i * 3 + 2] = raw[o + 2];
+      col[i * 3] = raw[o + 3];
+      col[i * 3 + 1] = raw[o + 4];
+      col[i * 3 + 2] = raw[o + 5];
+    }
+    return { pos, col };
+  }
+
+  function buildGridTargets(count, box) {
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const extent = Math.max(size.x, size.y, size.z, 0.35) * 0.72;
+    const n = Math.max(2, Math.ceil(Math.cbrt(count)));
+    const out = new Float32Array(count * 3);
+    let i = 0;
+    for (let z = 0; z < n && i < count; z++) {
+      for (let y = 0; y < n && i < count; y++) {
+        for (let x = 0; x < n && i < count; x++) {
+          out[i * 3] = center.x + (n === 1 ? 0 : (x / (n - 1) - 0.5) * 2 * extent);
+          out[i * 3 + 1] = center.y + (n === 1 ? 0 : (y / (n - 1) - 0.5) * 2 * extent);
+          out[i * 3 + 2] = center.z + (n === 1 ? 0 : (z / (n - 1) - 0.5) * 2 * extent);
+          i++;
+        }
+      }
+    }
+    return out;
+  }
+
+  function createMorphPoints(fromPos, fromCol) {
+    disposeMorphFx();
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(fromPos);
+    const col = new Float32Array(fromCol);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.024,
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      sizeAttenuation: true,
+      blending: THREE.NormalBlending
+    });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    scene.add(points);
+    morphFx = {
+      points,
+      geo,
+      mat,
+      pos,
+      col,
+      fromPos: new Float32Array(fromPos),
+      toPos: new Float32Array(fromPos),
+      fromCol: new Float32Array(fromCol),
+      toCol: new Float32Array(fromCol),
+      phase: 'idle',
+      t: 0,
+      duration: 0.7,
+      stagger: new Float32Array(PARTICLE_COUNT)
+    };
+    for (let i = 0; i < PARTICLE_COUNT; i++) morphFx.stagger[i] = Math.random() * 0.35;
+    return morphFx;
+  }
+
+  function startMorphPhase(phase, toPos, toCol, duration) {
+    if (!morphFx) return;
+    morphFx.phase = phase;
+    morphFx.t = 0;
+    morphFx.duration = duration;
+    morphFx.fromPos.set(morphFx.pos);
+    morphFx.fromCol.set(morphFx.col);
+    morphFx.toPos.set(toPos);
+    morphFx.toCol.set(toCol);
+    for (let i = 0; i < PARTICLE_COUNT; i++) morphFx.stagger[i] = Math.random() * 0.28;
+  }
+
+  function tickMorph(dt) {
+    if (!morphFx || morphFx.phase === 'idle') return;
+    morphFx.t += dt;
+    const u = Math.min(1, morphFx.t / morphFx.duration);
+    const pos = morphFx.pos;
+    const col = morphFx.col;
+    const fp = morphFx.fromPos;
+    const tp = morphFx.toPos;
+    const fc = morphFx.fromCol;
+    const tc = morphFx.toCol;
+    const st = morphFx.stagger;
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const local = Math.min(1, Math.max(0, (u - st[i]) / (1 - 0.28)));
+      const e = easeInOutCubic(local);
+      const i3 = i * 3;
+      pos[i3] = fp[i3] + (tp[i3] - fp[i3]) * e;
+      pos[i3 + 1] = fp[i3 + 1] + (tp[i3 + 1] - fp[i3 + 1]) * e;
+      pos[i3 + 2] = fp[i3 + 2] + (tp[i3 + 2] - fp[i3 + 2]) * e;
+      col[i3] = fc[i3] + (tc[i3] - fc[i3]) * e;
+      col[i3 + 1] = fc[i3 + 1] + (tc[i3 + 1] - fc[i3 + 1]) * e;
+      col[i3 + 2] = fc[i3 + 2] + (tc[i3 + 2] - fc[i3 + 2]) * e;
+    }
+    morphFx.geo.attributes.position.needsUpdate = true;
+    morphFx.geo.attributes.color.needsUpdate = true;
+    if (morphFx.phase === 'toGrid') {
+      morphFx.mat.size = 0.024 + 0.01 * Math.sin(u * Math.PI);
+    } else if (morphFx.phase === 'toMesh') {
+      morphFx.mat.size = 0.034 - 0.014 * u;
+      morphFx.mat.opacity = 1;
+    } else if (morphFx.phase === 'fade') {
+      morphFx.mat.opacity = 1 - easeInOutCubic(u);
+    }
+    if (u >= 1) {
+      if (morphFx.phase === 'fade') {
+        disposeMorphFx();
+      } else {
+        morphFx.phase = 'idle';
+      }
+      notifyMorphWaiters();
+    }
+  }
+
+  function prepareModelMeshes(model) {
+    model.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const cloned = mats.map((m) => {
+        const c = m.clone();
+        c.envMapIntensity = 0.85;
+        c.transparent = true;
+        c.opacity = 0;
+        c.depthWrite = false;
+        return c;
+      });
+      obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+      obj.userData._fadeMats = cloned;
+    });
+  }
+
+  function setModelOpacity(model, opacity) {
+    model.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const mats = obj.userData._fadeMats || (Array.isArray(obj.material) ? obj.material : [obj.material]);
+      mats.forEach((m) => {
+        m.opacity = opacity;
+        m.depthWrite = opacity > 0.92;
+        m.transparent = opacity < 0.999;
+      });
+    });
+  }
+
+  function softFrameObject(object3d) {
+    object3d.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(object3d);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    object3d.position.x += -center.x;
+    object3d.position.y += -center.y;
+    object3d.position.z += -center.z;
+    object3d.updateWorldMatrix(true, true);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    framedHeight = Math.max(size.y, 0.0001);
+    applyVerticalCoverFraming();
+    lookAt.set(0, 0, 0);
+    targetX = 0; targetY = 0; targetZ = initialCamZ;
+    const shadowSpan = maxDim * 2.4;
+    sun.position.set(maxDim * 1.8, maxDim * 2.8, maxDim * 1.2);
+    sun.target.position.set(0, 0, 0);
+    sun.target.updateMatrixWorld();
+    sun.shadow.camera.near = 0.1;
+    sun.shadow.camera.far = maxDim * 10;
+    sun.shadow.camera.left = -shadowSpan;
+    sun.shadow.camera.right = shadowSpan;
+    sun.shadow.camera.top = shadowSpan;
+    sun.shadow.camera.bottom = -shadowSpan;
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  async function morphSwapModel(newModel) {
+    const had = modelRoot.children.length > 0;
+    if (!had) {
+      clearModel();
+      prepareModelMeshes(newModel);
+      modelRoot.add(newModel);
+      frameObject(newModel);
+      setModelOpacity(newModel, 1);
+      newModel.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const mats = obj.userData._fadeMats || [];
+        mats.forEach((m) => { m.transparent = false; m.opacity = 1; m.depthWrite = true; });
+      });
+      return;
+    }
+
+    const oldRoot = modelRoot.children.slice();
+    const oldSample = sampleObjectParticles(modelRoot, PARTICLE_COUNT);
+    const oldBox = new THREE.Box3().setFromObject(modelRoot);
+    createMorphPoints(oldSample.pos, oldSample.col);
+    oldRoot.forEach((c) => { c.visible = false; });
+
+    const gridPos = buildGridTargets(PARTICLE_COUNT, oldBox);
+    const gridCol = new Float32Array(PARTICLE_COUNT * 3);
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const mix = 0.55 + Math.random() * 0.45;
+      gridCol[i * 3] = GRID_ACCENT.r * mix + oldSample.col[i * 3] * (1 - mix);
+      gridCol[i * 3 + 1] = GRID_ACCENT.g * mix + oldSample.col[i * 3 + 1] * (1 - mix);
+      gridCol[i * 3 + 2] = GRID_ACCENT.b * mix + oldSample.col[i * 3 + 2] * (1 - mix);
+    }
+    startMorphPhase('toGrid', gridPos, gridCol, 0.62);
+    await waitMorphIdle();
+
+    clearModel();
+    prepareModelMeshes(newModel);
+    modelRoot.add(newModel);
+    softFrameObject(newModel);
+    setModelOpacity(newModel, 0);
+
+    const newSample = sampleObjectParticles(newModel, PARTICLE_COUNT);
+    // keep particles in world space while modelRoot may rotate — sample after framing at identity rot
+    startMorphPhase('toMesh', newSample.pos, newSample.col, 0.78);
+    await waitMorphIdle();
+
+    // crossfade solid mesh in
+    const fadeMs = 280;
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      function step(now) {
+        const p = Math.min(1, (now - t0) / fadeMs);
+        setModelOpacity(newModel, easeInOutCubic(p));
+        if (morphFx) morphFx.mat.opacity = 1 - p;
+        if (p < 1) requestAnimationFrame(step);
+        else resolve();
+      }
+      requestAnimationFrame(step);
+    });
+    newModel.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const mats = obj.userData._fadeMats || [];
+      mats.forEach((m) => { m.transparent = false; m.opacity = 1; m.depthWrite = true; });
+    });
+    disposeMorphFx();
+  }
+
   function frameObject(object3d) {
     object3d.updateWorldMatrix(true, true);
     const box = new THREE.Box3().setFromObject(object3d);
@@ -498,25 +816,20 @@
     const slot = manifest.slots[key];
     if (!slot?.file) return;
     loadingModel = true;
-    loadingEl.textContent = '載入中…';
-    loadingEl.classList.add('show');
+    const hasModel = modelRoot.children.length > 0;
+    if (!hasModel) {
+      loadingEl.textContent = '載入中…';
+      loadingEl.classList.add('show');
+    }
     try {
       const url = resolveUrl(slot.file);
       const gltf = await loadGltf(url);
-      clearModel();
       const model = gltf.scene;
-      model.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-          if (obj.material) obj.material.envMapIntensity = 0.85;
-        }
-      });
-      modelRoot.add(model);
-      frameObject(model);
+      await morphSwapModel(model);
     } catch (err) {
       console.error(err);
       toast('載入失敗');
+      disposeMorphFx();
     } finally {
       loadingEl.classList.remove('show');
       loadingModel = false;
@@ -660,13 +973,20 @@
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
     updateTrackingFilter(dt);
+    tickMorph(dt);
     camera.position.x += (targetX - camera.position.x) * CAM_LERP;
     camera.position.y += (targetY - camera.position.y) * CAM_LERP;
     camera.position.z += (targetZ - camera.position.z) * CAM_LERP;
-    const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
-    const modelPitch = orbitPitch * 0.35;
-    modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
-    modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
+    const morphing = !!(morphFx && morphFx.phase !== 'idle');
+    if (!morphing) {
+      const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
+      const modelPitch = orbitPitch * 0.35;
+      modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
+      modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
+    } else {
+      modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.12;
+      modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.12;
+    }
     camera.lookAt(lookAt);
     renderer.render(scene, camera);
   }
