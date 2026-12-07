@@ -241,9 +241,9 @@
   let manifest = null;
   let currentSlot = '1';
   let loadingModel = false;
-  const MELT_SEC = 3.4;
-  const MELT_BUILD = 'fbo-melt-261208q';
-  let meltFx = null; // { active, t, duration, fromObjs, toObj, resolve }
+  const MELT_HALF_SEC = 1.7; // 0→0.5 / 0.5→1 各半段
+  const MELT_BUILD = 'fbo-melt-hold05-261208r';
+  let meltFx = null; // { active, phase, progress, fromObjs, toObj, resolve }
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
@@ -452,7 +452,8 @@
     tFrom: { value: null },
     tTo: { value: null },
     uProgress: { value: 0 },
-    uEdge: { value: 0.12 }
+    uEdge: { value: 0.12 },
+    uTime: { value: 0 }
   };
   const meltVertShader = [
     'varying vec2 vUv;',
@@ -467,6 +468,7 @@
     'uniform sampler2D tTo;',
     'uniform float uProgress;',
     'uniform float uEdge;',
+    'uniform float uTime;',
     'varying vec2 vUv;',
     'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
     'float noise(vec2 p) {',
@@ -488,7 +490,7 @@
     'void main() {',
     '  vec4 fromC = texture2D(tFrom, vUv);',
     '  vec4 toC = texture2D(tTo, vUv);',
-    '  float n = fbm(vUv * 3.2 + vec2(0.17, 0.09));',
+    '  float n = fbm(vUv * 3.2 + vec2(0.17, 0.09) + vec2(uTime * 0.11, -uTime * 0.08));',
     '  float edge = max(uEdge, 0.001);',
     '  float t = uProgress * (1.0 + 2.0 * edge) - edge;',
     '  float melt = smoothstep(n - edge, n + edge, t);',
@@ -574,40 +576,75 @@
     sun.shadow.camera.updateProjectionMatrix();
   }
 
-  function runMeltTransition(fromObjs, toObj) {
+  function beginMeltTransition(fromObjs) {
     ensureMeltTargets();
     console.info('[3DExhibit]', MELT_BUILD);
     return new Promise((resolve) => {
       meltFx = {
         active: true,
-        t: 0,
-        duration: MELT_SEC,
+        phase: 'out', // out → hold@0.5 → in
+        progress: 0,
+        phaseT: 0,
         fromObjs,
-        toObj,
+        toObj: null,
         resolve
       };
       meltUniforms.uProgress.value = 0;
+      meltUniforms.uTime.value = 0;
     });
+  }
+
+  function attachMeltTarget(toObj) {
+    if (!meltFx || !meltFx.active) return;
+    meltFx.toObj = toObj;
+    if (meltFx.phase === 'hold') {
+      meltFx.phase = 'in';
+      meltFx.phaseT = 0;
+    }
   }
 
   function tickMelt(dt) {
     if (!meltFx || !meltFx.active) return false;
-    meltFx.t += dt;
-    const u = Math.min(1, meltFx.t / meltFx.duration);
-    meltUniforms.uProgress.value = easeInOutSine(u);
+    meltUniforms.uTime.value += dt;
+
+    if (meltFx.phase === 'out') {
+      meltFx.phaseT += dt;
+      const u = Math.min(1, meltFx.phaseT / MELT_HALF_SEC);
+      meltFx.progress = 0.5 * easeInOutSine(u);
+      if (u >= 1) {
+        meltFx.progress = 0.5;
+        meltFx.phase = meltFx.toObj ? 'in' : 'hold';
+        meltFx.phaseT = 0;
+      }
+    } else if (meltFx.phase === 'hold') {
+      // 卡在 0.5，noise 持續蠕動等模型
+      meltFx.progress = 0.5 + Math.sin(meltUniforms.uTime.value * 1.4) * 0.012;
+      if (meltFx.toObj) {
+        meltFx.phase = 'in';
+        meltFx.phaseT = 0;
+        meltFx.progress = 0.5;
+      }
+    } else if (meltFx.phase === 'in') {
+      meltFx.phaseT += dt;
+      const u = Math.min(1, meltFx.phaseT / MELT_HALF_SEC);
+      meltFx.progress = 0.5 + 0.5 * easeInOutSine(u);
+      if (u >= 1) meltFx.progress = 1;
+    }
+
+    meltUniforms.uProgress.value = meltFx.progress;
 
     const { fromObjs, toObj } = meltFx;
-    // Pass A: old frame
     setRootsVisible(fromObjs, toObj, 'from');
     renderer.setRenderTarget(meltRTFrom);
     renderer.clear();
     renderer.render(scene, camera);
-    // Pass B: new frame
+
     setRootsVisible(fromObjs, toObj, 'to');
     renderer.setRenderTarget(meltRTTo);
     renderer.clear();
-    renderer.render(scene, camera);
-    // Composite melt to screen (avoid double tone-map)
+    // 尚未載入完成時 to 為黑底，融化中段自然過渡
+    if (toObj) renderer.render(scene, camera);
+
     const prevTM = renderer.toneMapping;
     const prevEnc = renderer.outputEncoding;
     renderer.toneMapping = THREE.NoToneMapping;
@@ -618,9 +655,9 @@
     renderer.toneMapping = prevTM;
     renderer.outputEncoding = prevEnc;
 
-    if (u >= 1) {
+    if (meltFx.phase === 'in' && meltFx.progress >= 1) {
       fromObjs.forEach(disposeObject3D);
-      toObj.visible = true;
+      if (toObj) toObj.visible = true;
       const done = meltFx.resolve;
       meltFx.active = false;
       meltFx = null;
@@ -629,21 +666,41 @@
     return true;
   }
 
-  async function morphSwapModel(newModel) {
-    prepareModelMeshes(newModel);
-
+  async function morphSwapModel(loadPromise) {
     if (!modelRoot.children.length) {
+      const gltf = await loadPromise;
+      const model = gltf.scene;
+      prepareModelMeshes(model);
       clearModel();
-      modelRoot.add(newModel);
-      frameObject(newModel);
+      modelRoot.add(model);
+      frameObject(model);
       return;
     }
 
     const fromObjs = modelRoot.children.slice();
-    modelRoot.add(newModel);
-    softFrameObject(newModel);
-    // keep both until melt finishes — no hard cut
-    await runMeltTransition(fromObjs, newModel);
+    const meltDone = beginMeltTransition(fromObjs);
+
+    try {
+      const gltf = await loadPromise;
+      const model = gltf.scene;
+      prepareModelMeshes(model);
+      model.visible = false;
+      modelRoot.add(model);
+      softFrameObject(model);
+      attachMeltTarget(model);
+    } catch (err) {
+      // 載入失敗：從 hold/out 收掉，恢復舊模
+      fromObjs.forEach((o) => { o.visible = true; });
+      if (meltFx) {
+        const done = meltFx.resolve;
+        meltFx.active = false;
+        meltFx = null;
+        if (done) done();
+      }
+      throw err;
+    }
+
+    await meltDone;
   }
 
   function frameObject(object3d) {
@@ -727,9 +784,8 @@
     }
     try {
       const url = resolveUrl(slot.file);
-      const gltf = await loadGltf(url);
-      const model = gltf.scene;
-      await morphSwapModel(model);
+      // 過場與載入並行：融化先到 0.5 待機，模型好再接 0.5→1
+      await morphSwapModel(loadGltf(url));
     } catch (err) {
       console.error(err);
       toast('載入失敗');
