@@ -245,10 +245,11 @@
   let manifest = null;
   let currentSlot = '1';
   let loadingModel = false;
-  const TRI_COUNT = 2800;
+  const TRI_COUNT = 1400;
   const TRI_ACCENT = new THREE.Color(0xd4a14a);
-  const MORPH_OUT_SEC = 2.15;
-  const MORPH_IN_SEC = 2.35;
+  const MORPH_OUT_SEC = 2.8;
+  const MORPH_IN_SEC = 3.0;
+  const MORPH_BUILD = 'tri-breeze-261208m';
   let morphFx = null;
   let morphWaiters = [];
 
@@ -540,7 +541,7 @@
   function buildBreezeTargets(fromPos, triCount, box) {
     const size = box.getSize(new THREE.Vector3());
     const extent = Math.max(size.x, size.y, size.z, 0.4);
-    const drift = extent * 0.38;
+    const drift = extent * 0.52;
     const out = new Float32Array(fromPos.length);
     const q = new THREE.Quaternion();
     const axis = new THREE.Vector3();
@@ -557,13 +558,13 @@
       const windY = (Math.random() * 0.55 + 0.15) * drift;
       const windZ = (Math.random() - 0.5) * drift * 0.85;
       axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-      q.setFromAxisAngle(axis, (Math.random() - 0.5) * 1.1);
+      q.setFromAxisAngle(axis, (Math.random() - 0.5) * 0.85);
+      const faceScale = 1.55 + Math.random() * 0.85; // 拉開三角面縫隙，避免看起來像粒子
       for (let v = 0; v < 3; v++) {
         const vo = o + v * 3;
         p.set(fromPos[vo] - c.x, fromPos[vo + 1] - c.y, fromPos[vo + 2] - c.z);
         p.applyQuaternion(q);
-        // soft scale breathe
-        p.multiplyScalar(0.72 + Math.random() * 0.55);
+        p.multiplyScalar(faceScale);
         out[vo] = c.x + p.x + windX;
         out[vo + 1] = c.y + p.y + windY;
         out[vo + 2] = c.z + p.z + windZ;
@@ -598,19 +599,22 @@
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
-      metalness: 0.12,
-      roughness: 0.62,
+      metalness: 0.08,
+      roughness: 0.55,
+      emissive: new THREE.Color(0x3a2a12),
+      emissiveIntensity: 0.35,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 1,
       depthWrite: true,
-      envMapIntensity: 0.7
+      envMapIntensity: 0.55
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     scene.add(mesh);
+    console.info('[3DExhibit]', MORPH_BUILD);
     const stagger = new Float32Array(TRI_COUNT);
     const phase = new Float32Array(TRI_COUNT);
     for (let i = 0; i < TRI_COUNT; i++) {
@@ -662,7 +666,7 @@
     const tc = morphFx.toCol;
     const st = morphFx.stagger;
     const ph = morphFx.phaseOff;
-    const windAmp = morphFx.phase === 'dissolve' ? (1 - easeInOutSine(u)) * 0.028 : easeInOutSine(1 - u) * 0.016;
+    const windAmp = morphFx.phase === 'dissolve' ? (1 - easeInOutSine(u)) * 0.045 : easeInOutSine(1 - u) * 0.022;
     const staggerSpan = 0.42;
     for (let i = 0; i < TRI_COUNT; i++) {
       const local = Math.min(1, Math.max(0, (u - st[i]) / (1 - staggerSpan)));
