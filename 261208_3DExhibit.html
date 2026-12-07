@@ -241,12 +241,9 @@
   let manifest = null;
   let currentSlot = '1';
   let loadingModel = false;
-  const TRI_COUNT = 1400;
-  const MORPH_SEC = 4.2;
-  const MORPH_BUILD = 'tri-glsl-color-261208n';
-  const texSampleCache = new WeakMap();
-  let morphFx = null;
-  let morphWaiters = [];
+  const MELT_SEC = 3.4;
+  const MELT_BUILD = 'fbo-melt-261208p';
+  let meltFx = null; // { active, t, duration, fromObjs, toObj, resolve }
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
@@ -430,329 +427,116 @@
     return -(Math.cos(Math.PI * t) - 1) * 0.5;
   }
 
-  function disposeMorphFx() {
-    if (!morphFx) return;
-    scene.remove(morphFx.mesh);
-    morphFx.geo.dispose();
-    morphFx.mat.dispose();
-    morphFx = null;
-    notifyMorphWaiters();
-  }
-
-  function notifyMorphWaiters() {
-    const list = morphWaiters.splice(0);
-    list.forEach((fn) => fn());
-  }
-
-  function waitMorphIdle(timeoutMs = 6000) {
-    if (!morphFx || morphFx.phase === 'idle') return Promise.resolve();
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (morphFx) morphFx.phase = 'idle';
-        resolve();
-      }, timeoutMs);
-      morphWaiters.push(() => { clearTimeout(timer); resolve(); });
-    });
-  }
-
-  function getTexSampler(map) {
-    if (!map || !map.image) return null;
-    let entry = texSampleCache.get(map);
-    if (entry) return entry;
-    const img = map.image;
-    const w = img.width || img.videoWidth || 0;
-    const h = img.height || img.videoHeight || 0;
-    if (!w || !h) return null;
-    try {
-      const c = document.createElement('canvas');
-      c.width = Math.min(w, 512);
-      c.height = Math.min(h, 512);
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      entry = { data: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
-      texSampleCache.set(map, entry);
-      return entry;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function sampleMapColor(map, u, v, out) {
-    const s = getTexSampler(map);
-    if (!s) return false;
-    let uu = u;
-    let vv = v;
-    if (map.flipY !== false) vv = 1 - vv;
-    uu = uu - Math.floor(uu);
-    vv = vv - Math.floor(vv);
-    const x = Math.min(s.w - 1, Math.max(0, (uu * s.w) | 0));
-    const y = Math.min(s.h - 1, Math.max(0, (vv * s.h) | 0));
-    const i = (y * s.w + x) * 4;
-    // 顯示用色彩（不做 linear），避免 ShaderMaterial 未經 outputEncoding 變黑
-    out.setRGB(s.data[i] / 255, s.data[i + 1] / 255, s.data[i + 2] / 255);
-    return true;
-  }
-
-  function vertAlbedo(mat, uvAttr, idx, base, tmp) {
-    tmp.copy(base);
-    if (uvAttr && mat && mat.map) {
-      const u = uvAttr.getX(idx);
-      const v = uvAttr.getY(idx);
-      if (sampleMapColor(mat.map, u, v, tmp)) {
-        if (mat.color) tmp.multiply(mat.color);
-        return tmp;
-      }
-    }
-    if (mat && mat.color) tmp.copy(mat.color);
-    return tmp;
-  }
-
-  function sampleMeshTriangles(root, triCount) {
-    const v0 = new THREE.Vector3();
-    const v1 = new THREE.Vector3();
-    const v2 = new THREE.Vector3();
-    const c0 = new THREE.Color();
-    const c1 = new THREE.Color();
-    const c2 = new THREE.Color();
-    const base = new THREE.Color();
-    const faces = [];
-    root.updateWorldMatrix(true, true);
+  function disposeObject3D(root) {
+    if (!root) return;
+    if (root.parent) root.parent.remove(root);
     root.traverse((obj) => {
-      if (!obj.isMesh || !obj.geometry) return;
-      const geo = obj.geometry;
-      const posAttr = geo.attributes.position;
-      if (!posAttr) return;
-      const colAttr = geo.attributes.color;
-      const uvAttr = geo.attributes.uv;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const mat0 = mats[0] || null;
-      base.set(0xc8b896);
-      if (mat0 && mat0.color) base.copy(mat0.color);
-      if (mat0 && mat0.emissive && mat0.emissive.r + mat0.emissive.g + mat0.emissive.b > 0.01) {
-        base.lerp(mat0.emissive, 0.25);
-      }
-      obj.updateWorldMatrix(true, false);
-      const mw = obj.matrixWorld;
-      const pushFace = (ia, ib, ic) => {
-        v0.fromBufferAttribute(posAttr, ia).applyMatrix4(mw);
-        v1.fromBufferAttribute(posAttr, ib).applyMatrix4(mw);
-        v2.fromBufferAttribute(posAttr, ic).applyMatrix4(mw);
-        if (colAttr) {
-          c0.fromBufferAttribute(colAttr, ia);
-          c1.fromBufferAttribute(colAttr, ib);
-          c2.fromBufferAttribute(colAttr, ic);
-        } else {
-          vertAlbedo(mat0, uvAttr, ia, base, c0);
-          vertAlbedo(mat0, uvAttr, ib, base, c1);
-          vertAlbedo(mat0, uvAttr, ic, base, c2);
-        }
-        faces.push(
-          v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z,
-          c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c2.r, c2.g, c2.b
-        );
-      };
-      if (geo.index) {
-        const idx = geo.index;
-        const step = Math.max(1, Math.floor((idx.count / 3) / Math.max(48, triCount)));
-        for (let i = 0; i + 2 < idx.count; i += 3 * step) {
-          pushFace(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2));
-        }
-      } else {
-        const step = Math.max(1, Math.floor((posAttr.count / 3) / Math.max(48, triCount)));
-        for (let i = 0; i + 2 < posAttr.count; i += 3 * step) {
-          pushFace(i, i + 1, i + 2);
-        }
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (!m) return;
+          if (m.map) m.map.dispose();
+          m.dispose();
+        });
       }
     });
-
-    const pos = new Float32Array(triCount * 9);
-    const col = new Float32Array(triCount * 9);
-    const faceCount = faces.length / 18;
-    if (faceCount <= 0) {
-      for (let i = 0; i < triCount; i++) {
-        const o = i * 9;
-        const s = 0.04;
-        pos[o] = -s; pos[o + 1] = -s; pos[o + 2] = 0;
-        pos[o + 3] = s; pos[o + 4] = -s; pos[o + 5] = 0;
-        pos[o + 6] = 0; pos[o + 7] = s; pos[o + 8] = 0;
-        for (let k = 0; k < 9; k += 3) {
-          col[o + k] = 0.83; col[o + k + 1] = 0.63; col[o + k + 2] = 0.29;
-        }
-      }
-      return { pos, col };
-    }
-    for (let i = 0; i < triCount; i++) {
-      const src = Math.floor((i / triCount) * faceCount) % faceCount;
-      const so = src * 18;
-      const o = i * 9;
-      for (let k = 0; k < 9; k++) {
-        pos[o + k] = faces[so + k];
-        col[o + k] = faces[so + 9 + k];
-      }
-    }
-    return { pos, col };
   }
 
-  function buildWindAttr(fromPos, toPos, triCount, box) {
-    const size = box.getSize(new THREE.Vector3());
-    const extent = Math.max(size.x, size.y, size.z, 0.4);
-    const drift = extent * 0.48;
-    const wind = new Float32Array(triCount * 4); // xyz drift + face inflate
-    const c0 = new THREE.Vector3();
-    const c1 = new THREE.Vector3();
-    for (let i = 0; i < triCount; i++) {
-      const o = i * 9;
-      c0.set(
-        (fromPos[o] + fromPos[o + 3] + fromPos[o + 6]) / 3,
-        (fromPos[o + 1] + fromPos[o + 4] + fromPos[o + 7]) / 3,
-        (fromPos[o + 2] + fromPos[o + 5] + fromPos[o + 8]) / 3
-      );
-      c1.set(
-        (toPos[o] + toPos[o + 3] + toPos[o + 6]) / 3,
-        (toPos[o + 1] + toPos[o + 4] + toPos[o + 7]) / 3,
-        (toPos[o + 2] + toPos[o + 5] + toPos[o + 8]) / 3
-      );
-      // mid-point breeze away from path
-      const mx = (c0.x + c1.x) * 0.5;
-      const my = (c0.y + c1.y) * 0.5;
-      const mz = (c0.z + c1.z) * 0.5;
-      wind[i * 4] = (Math.random() - 0.42) * drift + (c0.x - mx) * 0.15;
-      wind[i * 4 + 1] = (Math.random() * 0.55 + 0.2) * drift;
-      wind[i * 4 + 2] = (Math.random() - 0.5) * drift * 0.85;
-      wind[i * 4 + 3] = 0.55 + Math.random() * 0.9; // inflate
-    }
-    return wind;
-  }
-
-  function createMorphTrisGLSL(fromPos, fromCol, toPos, toCol, wind) {
-    disposeMorphFx();
-    const vertCount = TRI_COUNT * 3;
-    const posFrom = new Float32Array(fromPos);
-    const posTo = new Float32Array(toPos);
-    const colFrom = new Float32Array(fromCol);
-    const colTo = new Float32Array(toCol);
-    const stagger = new Float32Array(vertCount);
-    const phase = new Float32Array(vertCount);
-    const windAttr = new Float32Array(vertCount * 4);
-    for (let i = 0; i < TRI_COUNT; i++) {
-      const st = Math.random() * 0.38;
-      const ph = Math.random() * Math.PI * 2;
-      for (let v = 0; v < 3; v++) {
-        const vi = i * 3 + v;
-        stagger[vi] = st;
-        phase[vi] = ph;
-        windAttr[vi * 4] = wind[i * 4];
-        windAttr[vi * 4 + 1] = wind[i * 4 + 1];
-        windAttr[vi * 4 + 2] = wind[i * 4 + 2];
-        windAttr[vi * 4 + 3] = wind[i * 4 + 3];
+  // --- Screen-space melt (dual FBO + noise) — no hard cut ---
+  const meltScene = new THREE.Scene();
+  const meltCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  let meltRTFrom = null;
+  let meltRTTo = null;
+  const meltUniforms = {
+    tFrom: { value: null },
+    tTo: { value: null },
+    uProgress: { value: 0 },
+    uEdge: { value: 0.12 }
+  };
+  const meltMat = new THREE.ShaderMaterial({
+    uniforms: meltUniforms,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: 
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
       }
-    }
+    ,
+    fragmentShader: 
+      precision highp float;
+      uniform sampler2D tFrom;
+      uniform sampler2D tTo;
+      uniform float uProgress;
+      uniform float uEdge;
+      varying vec2 vUv;
 
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(posFrom.slice(), 3)); // placeholder
-    geo.setAttribute('positionFrom', new THREE.BufferAttribute(posFrom, 3));
-    geo.setAttribute('positionTo', new THREE.BufferAttribute(posTo, 3));
-    geo.setAttribute('colorFrom', new THREE.BufferAttribute(colFrom, 3));
-    geo.setAttribute('colorTo', new THREE.BufferAttribute(colTo, 3));
-    geo.setAttribute('aStagger', new THREE.BufferAttribute(stagger, 1));
-    geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-    geo.setAttribute('aWind', new THREE.BufferAttribute(windAttr, 4));
-
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: true,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uProgress: { value: 0 },
-        uOpacity: { value: 1 },
-        uTime: { value: 0 }
-      },
-      vertexShader: `
-        attribute vec3 positionFrom;
-        attribute vec3 positionTo;
-        attribute vec3 colorFrom;
-        attribute vec3 colorTo;
-        attribute float aStagger;
-        attribute float aPhase;
-        attribute vec4 aWind;
-        uniform float uProgress;
-        uniform float uTime;
-        varying vec3 vColor;
-        varying float vShade;
-
-        float ease(float t) {
-          return 0.5 - 0.5 * cos(3.14159265 * clamp(t, 0.0, 1.0));
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 5; i++) {
+          v += a * noise(p);
+          p *= 2.02;
+          a *= 0.5;
         }
+        return v;
+      }
 
-        void main() {
-          float local = ease((uProgress - aStagger) / (1.0 - 0.38));
-          vec3 fromP = positionFrom;
-          vec3 toP = positionTo;
-          // face inflate mid-flight for readable triangles
-          vec3 midFrom = fromP; // approx; true centroid not per-vertex — inflate along wind.w via offset from lerp path
-          vec3 base = mix(fromP, toP, local);
-          float belly = sin(local * 3.14159265);
-          vec3 wind = aWind.xyz * belly;
-          // micro breeze
-          wind.x += sin(uTime * 1.05 + aPhase) * 0.02 * belly;
-          wind.y += cos(uTime * 0.9 + aPhase * 1.2) * 0.014 * belly;
-          // inflate away from segment center approx using wind.w
-          vec3 centerish = mix(fromP, toP, 0.5);
-          base += (fromP - centerish) * (aWind.w * belly * 0.85);
-          base += wind;
-          vColor = mix(colorFrom, colorTo, local);
-          vShade = 0.78 + 0.22 * belly;
-          vec4 mv = modelViewMatrix * vec4(base, 1.0);
-          gl_Position = projectionMatrix * mv;
-        }
-      `,
-      fragmentShader: `
-        precision mediump float;
-        uniform float uOpacity;
-        varying vec3 vColor;
-        varying float vShade;
-        void main() {
-          vec3 c = vColor * vShade;
-          // keep colors vivid in sRGB-ish output
-          gl_FragColor = vec4(c, uOpacity);
-        }
-      `
+      void main() {
+        vec4 fromC = texture2D(tFrom, vUv);
+        vec4 toC = texture2D(tTo, vUv);
+        float n = fbm(vUv * 3.2 + vec2(0.17, 0.09));
+        float edge = max(uEdge, 0.001);
+        float t = uProgress * (1.0 + 2.0 * edge) - edge;
+        float melt = smoothstep(n - edge, n + edge, t);
+        // soft luminance bleed while melting
+        float glow = smoothstep(0.0, 1.0, 1.0 - abs(melt - 0.5) * 2.0) * 0.08;
+        vec3 rgb = mix(fromC.rgb, toC.rgb, melt) + vec3(glow * 0.35, glow * 0.22, glow * 0.08);
+        gl_FragColor = vec4(rgb, 1.0);
+      }
+    
+  });
+  const meltQuad = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), meltMat);
+  meltScene.add(meltQuad);
+
+  function ensureMeltTargets() {
+    const bw = Math.max(1, renderer.domElement.width || 1);
+    const bh = Math.max(1, renderer.domElement.height || 1);
+    const need = !meltRTFrom || meltRTFrom.width !== bw || meltRTFrom.height !== bh;
+    if (!need) return;
+    if (meltRTFrom) meltRTFrom.dispose();
+    if (meltRTTo) meltRTTo.dispose();
+    meltRTFrom = new THREE.WebGLRenderTarget(bw, bh, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat
     });
-
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    console.info('[3DExhibit]', MORPH_BUILD);
-
-    morphFx = {
-      mesh,
-      geo,
-      mat,
-      phase: 'run',
-      t: 0,
-      duration: MORPH_SEC,
-      fadeOut: false
-    };
-    return morphFx;
+    meltRTFrom.texture.encoding = THREE.sRGBEncoding;
+    meltRTTo = meltRTFrom.clone();
+    meltRTTo.texture.encoding = THREE.sRGBEncoding;
+    meltUniforms.tFrom.value = meltRTFrom.texture;
+    meltUniforms.tTo.value = meltRTTo.texture;
   }
 
-  function tickMorph(dt) {
-    if (!morphFx || morphFx.phase === 'idle') return;
-    morphFx.t += dt;
-    const u = Math.min(1, morphFx.t / morphFx.duration);
-    morphFx.mat.uniforms.uProgress.value = u;
-    morphFx.mat.uniforms.uTime.value += dt;
-    if (morphFx.fadeOut) {
-      morphFx.mat.uniforms.uOpacity.value = Math.max(0, 1 - easeInOutSine(u));
-    } else {
-      // soft ends: never drop color opacity in the middle
-      const edge = u < 0.08 ? easeInOutSine(u / 0.08) : (u > 0.92 ? easeInOutSine((1 - u) / 0.08) : 1);
-      morphFx.mat.uniforms.uOpacity.value = 0.92 + 0.08 * edge;
-    }
-    if (u >= 1) {
-      morphFx.phase = 'idle';
-      notifyMorphWaiters();
-    }
+  function setRootsVisible(fromObjs, toObj, mode) {
+    // mode: 'from' | 'to'
+    fromObjs.forEach((o) => { o.visible = mode === 'from'; });
+    if (toObj) toObj.visible = mode === 'to';
   }
 
   function prepareModelMeshes(model) {
@@ -797,39 +581,76 @@
     sun.shadow.camera.updateProjectionMatrix();
   }
 
+  function runMeltTransition(fromObjs, toObj) {
+    ensureMeltTargets();
+    console.info('[3DExhibit]', MELT_BUILD);
+    return new Promise((resolve) => {
+      meltFx = {
+        active: true,
+        t: 0,
+        duration: MELT_SEC,
+        fromObjs,
+        toObj,
+        resolve
+      };
+      meltUniforms.uProgress.value = 0;
+    });
+  }
+
+  function tickMelt(dt) {
+    if (!meltFx || !meltFx.active) return false;
+    meltFx.t += dt;
+    const u = Math.min(1, meltFx.t / meltFx.duration);
+    meltUniforms.uProgress.value = easeInOutSine(u);
+
+    const { fromObjs, toObj } = meltFx;
+    // Pass A: old frame
+    setRootsVisible(fromObjs, toObj, 'from');
+    renderer.setRenderTarget(meltRTFrom);
+    renderer.clear();
+    renderer.render(scene, camera);
+    // Pass B: new frame
+    setRootsVisible(fromObjs, toObj, 'to');
+    renderer.setRenderTarget(meltRTTo);
+    renderer.clear();
+    renderer.render(scene, camera);
+    // Composite melt to screen (avoid double tone-map)
+    const prevTM = renderer.toneMapping;
+    const prevEnc = renderer.outputEncoding;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.outputEncoding = THREE.LinearEncoding;
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    renderer.render(meltScene, meltCam);
+    renderer.toneMapping = prevTM;
+    renderer.outputEncoding = prevEnc;
+
+    if (u >= 1) {
+      fromObjs.forEach(disposeObject3D);
+      toObj.visible = true;
+      const done = meltFx.resolve;
+      meltFx.active = false;
+      meltFx = null;
+      if (done) done();
+    }
+    return true;
+  }
+
   async function morphSwapModel(newModel) {
-    const had = modelRoot.children.length > 0;
     prepareModelMeshes(newModel);
 
-    if (!had) {
+    if (!modelRoot.children.length) {
       clearModel();
       modelRoot.add(newModel);
       frameObject(newModel);
       return;
     }
 
-    const oldSample = sampleMeshTriangles(modelRoot, TRI_COUNT);
-    const oldBox = new THREE.Box3().setFromObject(modelRoot);
-
-    // 先就位新模（隱藏）再採樣目標色／形，全程舊色→新色漸變
-    clearModel();
-    newModel.visible = false;
+    const fromObjs = modelRoot.children.slice();
     modelRoot.add(newModel);
     softFrameObject(newModel);
-    const newSample = sampleMeshTriangles(newModel, TRI_COUNT);
-    const wind = buildWindAttr(oldSample.pos, newSample.pos, TRI_COUNT, oldBox);
-    createMorphTrisGLSL(oldSample.pos, oldSample.col, newSample.pos, newSample.col, wind);
-    await waitMorphIdle(8000);
-
-    newModel.visible = true;
-    if (morphFx) {
-      morphFx.fadeOut = true;
-      morphFx.phase = 'run';
-      morphFx.t = 0;
-      morphFx.duration = 0.55;
-      await waitMorphIdle(2000);
-    }
-    disposeMorphFx();
+    // keep both until melt finishes — no hard cut
+    await runMeltTransition(fromObjs, newModel);
   }
 
   function frameObject(object3d) {
@@ -919,7 +740,7 @@
     } catch (err) {
       console.error(err);
       toast('載入失敗');
-      disposeMorphFx();
+      if (meltFx) { meltFx.active = false; meltFx = null; }
     } finally {
       loadingEl.classList.remove('show');
       loadingModel = false;
@@ -961,6 +782,7 @@
     renderer.setSize(w, h, true);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    if (typeof ensureMeltTargets === 'function') ensureMeltTargets();
     const prevZ = initialCamZ;
     applyVerticalCoverFraming();
     if (prevZ > 0) {
@@ -1065,22 +887,24 @@
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
     updateTrackingFilter(dt);
-    tickMorph(dt);
     camera.position.x += (targetX - camera.position.x) * CAM_LERP;
     camera.position.y += (targetY - camera.position.y) * CAM_LERP;
     camera.position.z += (targetZ - camera.position.z) * CAM_LERP;
-    const morphing = !!(morphFx && morphFx.phase !== 'idle');
-    if (!morphing) {
+    const melting = !!(meltFx && meltFx.active);
+    if (!melting) {
       const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
       const modelPitch = orbitPitch * 0.35;
       modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
       modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
     } else {
-      modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.12;
-      modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.12;
+      modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.15;
+      modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.15;
     }
     camera.lookAt(lookAt);
-    renderer.render(scene, camera);
+    if (!tickMelt(dt)) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+    }
   }
 
   async function boot() {
