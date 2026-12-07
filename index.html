@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#12100e" />
+  <title>Yijia 3DExhibit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            body: ['"IBM Plex Sans"', 'Noto Sans TC', 'sans-serif'],
+            mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace']
+          },
+          colors: {
+            stage: {
+              950: '#12100e', 900: '#1a1714', 850: '#221e19',
+              800: '#2c2620', 700: '#3d342b', 600: '#524636',
+              500: '#8a7a66', 400: '#a89880', 300: '#c4b49a'
+            },
+            paper: '#efe7d6',
+            ink: '#e8dfcf',
+            spot: '#d4a14a'
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      color-scheme: dark;
+      font-family: 'IBM Plex Sans', 'Noto Sans TC', sans-serif;
+      background: #12100e;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #viewport {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+    }
+    #viewport canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+    #overlay {
+      position: absolute;
+      left: 50%;
+      bottom: calc(1.25rem + var(--sab));
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.55rem;
+      pointer-events: none;
+    }
+    #overlay.hidden { display: none; }
+    #startBtn {
+      pointer-events: auto;
+      min-height: 2.5rem;
+      padding: 0.55rem 1.15rem;
+      border-radius: 9999px;
+      border: none;
+      background: #d4a14a;
+      color: #12100e;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    #startBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #loading {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      background: rgba(18, 16, 14, 0.55);
+      color: #a89880;
+      font-size: 0.8rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    #loading.show { opacity: 1; }
+    #slotHud {
+      position: absolute;
+      left: 50%;
+      bottom: calc(4.25rem + var(--sab));
+      transform: translateX(-50%);
+      z-index: 25;
+      display: flex;
+      gap: 0.35rem;
+      padding: 0.35rem 0.45rem;
+      border-radius: 9999px;
+      background: rgba(18, 16, 14, 0.72);
+      border: 1px solid rgba(61, 52, 43, 0.9);
+      backdrop-filter: blur(8px);
+    }
+    .slot-key {
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 9999px;
+      border: 1px solid rgba(61, 52, 43, 0.95);
+      background: rgba(26, 23, 20, 0.9);
+      color: #a89880;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 0.68rem;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .slot-key.on {
+      border-color: #d4a14a;
+      color: #efe7d6;
+      background: rgba(212, 161, 74, 0.18);
+    }
+    .slot-key.empty { opacity: 0.35; cursor: default; }
+    #modelLabel {
+      position: absolute;
+      left: 50%;
+      top: calc(4.6rem + var(--sat));
+      transform: translateX(-50%);
+      z-index: 25;
+      font-size: 0.72rem;
+      color: #c4b49a;
+      letter-spacing: 0.08em;
+      text-align: center;
+      pointer-events: none;
+      text-shadow: 0 1px 8px rgba(0,0,0,0.65);
+    }
+    #webcam { display: none; }
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(7.5rem + var(--sab));
+      transform: translateX(-50%);
+      z-index: 80;
+      pointer-events: none;
+      padding: 0.45rem 0.75rem;
+      border-radius: 0.75rem;
+      border: 1px solid rgba(61, 52, 43, 0.95);
+      background: rgba(26, 23, 20, 0.95);
+      color: #e8dfcf;
+      font-size: 0.7rem;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+</head>
+<body class="text-ink antialiased flex flex-col h-[100dvh]">
+  <header class="shrink-0 z-40 border-b border-stage-700/70 bg-stage-950/85 backdrop-blur-md" style="padding-top: var(--sat); padding-left: var(--sal); padding-right: var(--sar);">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
+      <div class="min-w-0 flex items-baseline justify-between gap-2">
+        <div class="font-bold tracking-wider text-base sm:text-xl"><span class="text-white">Yijia</span> <span class="text-spot">3DExhibit</span></div>
+        <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261208</div>
+      </div>
+      <p class="text-[11px] text-stage-500 text-center sm:text-left">數字鍵 1–9 切換展品 · 人臉驅動環繞</p>
+    </div>
+  </header>
+
+  <main class="relative flex-1 min-h-0 overflow-hidden">
+    <div id="viewport"></div>
+    <div id="modelLabel">載入中…</div>
+    <div id="slotHud" aria-label="展品槽位"></div>
+    <div id="overlay">
+      <button type="button" id="startBtn" disabled>開啟體驗</button>
+    </div>
+    <div id="loading" class="show">載入展品庫…</div>
+    <video id="webcam" playsinline muted></video>
+  </main>
+  <div id="toast"></div>
+
+  <script>
+(() => {
+  const DEFAULT_LIB = (() => {
+    const q = new URLSearchParams(location.search).get('lib');
+    if (q) return q.replace(/\/?$/, '/');
+    // 獨立庫（GitHub Pages / jsDelivr）；本機相對路徑優先於遠端
+    return '';
+  })();
+  const REMOTE_LIB = 'https://cdn.jsdelivr.net/gh/YijiaMango/3DExhibit@main/';
+  const HDR_LOCAL = 'assets/courtyard_1k.hdr';
+
+  const $ = (id) => document.getElementById(id);
+  const toastEl = $('toast');
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.style.opacity = '1';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { toastEl.style.opacity = '0'; }, 2200);
+  }
+
+  let libBase = DEFAULT_LIB;
+  let manifest = null;
+  let currentSlot = '1';
+  let loadingModel = false;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000000);
+  const lookAt = new THREE.Vector3(0, 0, 0);
+  let initialCamZ = 2.35;
+  let framedHeight = 1;
+
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 80);
+  camera.position.set(0, 0, initialCamZ);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.physicallyCorrectLights = true;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  $('viewport').appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xf2efe4, 0x3d4a38, 0.35));
+  const sun = new THREE.DirectionalLight(0xfff3d8, 1.55);
+  sun.position.set(3.5, 6.5, 2.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.00015;
+  sun.shadow.normalBias = 0.025;
+  sun.shadow.radius = 3;
+  scene.add(sun);
+  scene.add(sun.target);
+  const bounce = new THREE.DirectionalLight(0xc9d7c2, 0.22);
+  bounce.position.set(-3, 1.5, -2);
+  scene.add(bounce);
+
+  const modelRoot = new THREE.Group();
+  scene.add(modelRoot);
+
+  let targetX = 0, targetY = 0, targetZ = initialCamZ;
+  const clock = new THREE.Clock();
+  const overlayEl = $('overlay');
+  const loadingEl = $('loading');
+  const startBtn = $('startBtn');
+  const videoElement = $('webcam');
+
+  const YAW_MAX = 0.88;
+  const PITCH_MAX = 0.58;
+  const ZOOM_RANGE = 0.4;
+  const CAM_LERP = 0.22;
+  const MODEL_YAW = 0.58;
+  const FACE_GAIN = 11;
+  const STRENGTH = 0.2;
+  const REST_CALIB_FRAMES = 20;
+  const FILTER_HZ = 4.2;
+  const FILTER_DEADZONE = 0.025;
+  const faceRaw = { yaw: 0, pitch: 0, zoom: 0 };
+  const faceFilt = { yaw: 0, pitch: 0, zoom: 0 };
+  const faceSig = { yaw: 0, pitch: 0, zoom: 0, conf: 0 };
+  let orbitYaw = 0, orbitPitch = 0, orbitZoom = 0;
+  let faceRest = null;
+  let restCalibLeft = REST_CALIB_FRAMES;
+
+  function filterAxis(prev, next, alpha, dead) {
+    const delta = next - prev;
+    if (Math.abs(delta) < dead) return prev;
+    return prev + delta * alpha;
+  }
+
+  function updateTrackingFilter(dt) {
+    const alpha = 1 - Math.exp(-FILTER_HZ * Math.max(dt, 0.001));
+    const confGate = faceSig.conf > 0.15 ? 1 : 0;
+    faceFilt.yaw = filterAxis(faceFilt.yaw, faceRaw.yaw * confGate, alpha, FILTER_DEADZONE);
+    faceFilt.pitch = filterAxis(faceFilt.pitch, faceRaw.pitch * confGate, alpha, FILTER_DEADZONE);
+    faceFilt.zoom = filterAxis(faceFilt.zoom, faceRaw.zoom * confGate, alpha, FILTER_DEADZONE * 0.8);
+    faceSig.yaw = faceFilt.yaw;
+    faceSig.pitch = faceFilt.pitch;
+    faceSig.zoom = faceFilt.zoom;
+    applyFaceCamera();
+  }
+
+  function applyFaceCamera() {
+    const yaw = faceSig.yaw * STRENGTH;
+    const pitch = faceSig.pitch * STRENGTH;
+    const zoom = faceSig.zoom * STRENGTH;
+    orbitYaw = THREE.MathUtils.clamp(yaw, -1.6, 1.6);
+    orbitPitch = THREE.MathUtils.clamp(pitch, -1.45, 1.45);
+    orbitZoom = THREE.MathUtils.clamp(zoom, -1, 1);
+    const yawRad = orbitYaw * YAW_MAX;
+    const pitchRad = orbitPitch * PITCH_MAX;
+    const radius = initialCamZ * (1 - orbitZoom * ZOOM_RANGE);
+    targetX = Math.sin(yawRad) * Math.cos(pitchRad) * radius;
+    targetY = Math.sin(pitchRad) * radius;
+    targetZ = Math.cos(yawRad) * Math.cos(pitchRad) * radius;
+  }
+
+  function landmarkBounds(landmarks, pad = 0.08) {
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (let i = 0; i < landmarks.length; i++) {
+      const p = landmarks[i];
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return {
+      minX: Math.max(0, minX - pad),
+      minY: Math.max(0, minY - pad),
+      maxX: Math.min(1, maxX + pad),
+      maxY: Math.min(1, maxY + pad)
+    };
+  }
+
+  function resolveUrl(rel) {
+    if (!rel) return '';
+    if (/^https?:\/\//i.test(rel)) return rel;
+    const base = libBase || '';
+    return base + rel.replace(/^\.\//, '');
+  }
+
+  function loadGltf(url) {
+    return new Promise((resolve, reject) => {
+      new THREE.GLTFLoader().load(url, resolve, undefined, reject);
+    });
+  }
+
+  function loadEnv() {
+    const url = resolveUrl(HDR_LOCAL);
+    return new Promise((resolve) => {
+      new THREE.RGBELoader().load(
+        url,
+        (texture) => {
+          texture.mapping = THREE.EquirectangularReflectionMapping;
+          const pmrem = new THREE.PMREMGenerator(renderer);
+          pmrem.compileEquirectangularShader();
+          scene.environment = pmrem.fromEquirectangular(texture).texture;
+          scene.background = new THREE.Color(0x000000);
+          texture.dispose();
+          pmrem.dispose();
+          resolve();
+        },
+        undefined,
+        () => resolve()
+      );
+    });
+  }
+
+  function applyVerticalCoverFraming() {
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const cover = 0.92;
+    initialCamZ = Math.max((framedHeight * 0.5) / Math.tan(vFov * 0.5) * cover, 0.01);
+  }
+
+  function clearModel() {
+    while (modelRoot.children.length) {
+      const c = modelRoot.children.pop();
+      c.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          });
+        }
+      });
+      modelRoot.remove(c);
+    }
+  }
+
+  function frameObject(object3d) {
+    object3d.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(object3d);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    object3d.position.x += -center.x;
+    object3d.position.y += -center.y;
+    object3d.position.z += -center.z;
+    object3d.updateWorldMatrix(true, true);
+
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    framedHeight = Math.max(size.y, 0.0001);
+    applyVerticalCoverFraming();
+
+    lookAt.set(0, 0, 0);
+    camera.position.set(0, 0, initialCamZ);
+    targetX = 0; targetY = 0; targetZ = initialCamZ;
+    modelRoot.position.set(0, 0, 0);
+    modelRoot.rotation.set(0, 0, 0);
+    faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
+    faceFilt.yaw = faceFilt.pitch = faceFilt.zoom = 0;
+    faceSig.yaw = faceSig.pitch = faceSig.zoom = 0;
+    faceSig.conf = 0;
+    orbitYaw = orbitPitch = orbitZoom = 0;
+    faceRest = null;
+    restCalibLeft = REST_CALIB_FRAMES;
+
+    const shadowSpan = maxDim * 2.4;
+    sun.position.set(maxDim * 1.8, maxDim * 2.8, maxDim * 1.2);
+    sun.target.position.set(0, 0, 0);
+    sun.target.updateMatrixWorld();
+    sun.shadow.camera.near = 0.1;
+    sun.shadow.camera.far = maxDim * 10;
+    sun.shadow.camera.left = -shadowSpan;
+    sun.shadow.camera.right = shadowSpan;
+    sun.shadow.camera.top = shadowSpan;
+    sun.shadow.camera.bottom = -shadowSpan;
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  function renderSlotHud() {
+    const hud = $('slotHud');
+    hud.innerHTML = '';
+    for (let i = 1; i <= 9; i++) {
+      const key = String(i);
+      const slot = manifest?.slots?.[key] || {};
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'slot-key'
+        + (key === currentSlot ? ' on' : '')
+        + (!slot.file ? ' empty' : '');
+      btn.textContent = key;
+      btn.title = slot.name || ('展品 ' + key);
+      btn.disabled = !slot.file;
+      btn.addEventListener('click', () => { selectSlot(key); });
+      hud.appendChild(btn);
+    }
+  }
+
+  async function selectSlot(key) {
+    if (!manifest?.slots?.[key]?.file) {
+      toast('槽位 ' + key + ' 尚無模型');
+      return;
+    }
+    if (loadingModel) return;
+    currentSlot = key;
+    renderSlotHud();
+    await loadSlotModel(key);
+  }
+
+  async function loadSlotModel(key) {
+    const slot = manifest.slots[key];
+    if (!slot?.file) return;
+    loadingModel = true;
+    loadingEl.textContent = '載入 ' + (slot.name || key) + '…';
+    loadingEl.classList.add('show');
+    $('modelLabel').textContent = (slot.name || ('展品 ' + key)) + ' · ' + key;
+    try {
+      const url = resolveUrl(slot.file);
+      const gltf = await loadGltf(url);
+      clearModel();
+      const model = gltf.scene;
+      model.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          if (obj.material) obj.material.envMapIntensity = 0.85;
+        }
+      });
+      modelRoot.add(model);
+      frameObject(model);
+      toast('已載入 ' + (slot.name || key));
+    } catch (err) {
+      console.error(err);
+      toast('載入失敗：' + (err?.message || key));
+    } finally {
+      loadingEl.classList.remove('show');
+      loadingModel = false;
+      startBtn.disabled = false;
+    }
+  }
+
+  async function fetchManifest() {
+    const tryUrls = [];
+    if (libBase) tryUrls.push(libBase + 'manifest.json');
+    tryUrls.push('./manifest.json');
+    tryUrls.push(REMOTE_LIB + 'manifest.json');
+    let lastErr = null;
+    for (const url of tryUrls) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (url.startsWith('http')) {
+          libBase = url.replace(/manifest\.json$/, '');
+        } else {
+          libBase = '';
+        }
+        return data;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('manifest not found');
+  }
+
+  function resize() {
+    const box = $('viewport').getBoundingClientRect();
+    const w = Math.max(1, box.width);
+    const h = Math.max(1, box.height);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+    const prevZ = initialCamZ;
+    applyVerticalCoverFraming();
+    if (prevZ > 0) {
+      const scale = initialCamZ / prevZ;
+      targetX *= scale; targetY *= scale; targetZ *= scale;
+      camera.position.multiplyScalar(scale);
+    }
+  }
+
+  const faceMesh = new FaceMesh({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+  });
+  faceMesh.setOptions({
+    maxNumFaces: 1,
+    refineLandmarks: false,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+  faceMesh.onResults((results) => {
+    if (!results.multiFaceLandmarks?.length) {
+      faceSig.conf *= 0.85;
+      faceRaw.yaw *= 0.9;
+      faceRaw.pitch *= 0.9;
+      faceRaw.zoom *= 0.9;
+      return;
+    }
+    const landmarks = results.multiFaceLandmarks[0];
+    const nose = landmarks[1];
+    const box = landmarkBounds(landmarks, 0.1);
+    const faceCx = (box.minX + box.maxX) * 0.5;
+    const faceCy = (box.minY + box.maxY) * 0.5;
+    const noseZ = nose.z || 0;
+
+    if (restCalibLeft > 0) {
+      if (!faceRest) {
+        faceRest = { x: nose.x, y: nose.y, z: noseZ, cx: faceCx, cy: faceCy };
+      } else {
+        const t = 1 / (REST_CALIB_FRAMES - restCalibLeft + 1);
+        faceRest.x += (nose.x - faceRest.x) * t;
+        faceRest.y += (nose.y - faceRest.y) * t;
+        faceRest.z += (noseZ - faceRest.z) * t;
+        faceRest.cx += (faceCx - faceRest.cx) * t;
+        faceRest.cy += (faceCy - faceRest.cy) * t;
+      }
+      restCalibLeft -= 1;
+      faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
+      faceSig.conf = Math.min(1, faceSig.conf * 0.45 + 0.55);
+      return;
+    }
+
+    const yawAbs = (0.5 - nose.x) * FACE_GAIN;
+    const pitchAbs = (0.5 - nose.y) * FACE_GAIN;
+    const yawFromRest = (faceRest.x - nose.x) * FACE_GAIN;
+    const pitchFromRest = (faceRest.y - nose.y) * FACE_GAIN;
+    const yawFromBox = (faceRest.cx - faceCx) * (FACE_GAIN * 0.6);
+    const pitchFromBox = (faceRest.cy - faceCy) * (FACE_GAIN * 0.6);
+
+    faceRaw.yaw = THREE.MathUtils.clamp(yawAbs * 0.55 + yawFromRest * 0.45 + yawFromBox * 0.35, -1.2, 1.2);
+    faceRaw.pitch = THREE.MathUtils.clamp(pitchAbs * 0.55 + pitchFromRest * 0.45 + pitchFromBox * 0.35, -1.15, 1.15);
+    faceRaw.zoom = THREE.MathUtils.clamp((faceRest.z - noseZ) * 7.5 + (0.0 - noseZ) * 2.5, -1, 1);
+    faceSig.conf = Math.min(1, faceSig.conf * 0.45 + 0.55);
+  });
+
+  startBtn.addEventListener('click', async () => {
+    startBtn.disabled = true;
+    faceRest = null;
+    restCalibLeft = REST_CALIB_FRAMES;
+    faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
+    faceFilt.yaw = faceFilt.pitch = faceFilt.zoom = 0;
+    try {
+      if (faceMesh.initialize) await faceMesh.initialize();
+      const cameraUtil = new Camera(videoElement, {
+        onFrame: async () => {
+          if (videoElement.readyState >= 2) await faceMesh.send({ image: videoElement });
+        },
+        width: 640,
+        height: 480
+      });
+      await cameraUtil.start();
+      overlayEl.classList.add('hidden');
+    } catch (err) {
+      console.error(err);
+      toast('無法開啟相機');
+      startBtn.disabled = false;
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (e.key >= '1' && e.key <= '9') {
+      e.preventDefault();
+      selectSlot(e.key);
+    }
+  });
+
+  window.addEventListener('resize', resize);
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.elapsedTime;
+    updateTrackingFilter(dt);
+    camera.position.x += (targetX - camera.position.x) * CAM_LERP;
+    camera.position.y += (targetY - camera.position.y) * CAM_LERP;
+    camera.position.z += (targetZ - camera.position.z) * CAM_LERP;
+    const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
+    const modelPitch = orbitPitch * 0.35;
+    modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
+    modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
+    camera.lookAt(lookAt);
+    renderer.render(scene, camera);
+  }
+
+  async function boot() {
+    try {
+      resize();
+      manifest = await fetchManifest();
+      renderSlotHud();
+      await loadEnv();
+      const first = Object.keys(manifest.slots || {}).find((k) => manifest.slots[k].file) || '1';
+      currentSlot = first;
+      renderSlotHud();
+      await loadSlotModel(first);
+    } catch (err) {
+      console.error(err);
+      loadingEl.textContent = '展品庫載入失敗';
+      toast(err?.message || String(err));
+    }
+  }
+
+  animate();
+  boot();
+})();
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "title": "3DExhibit Library",
+  "version": "261208",
+  "slots": {
+    "1": { "file": "GLB/01.glb", "name": "展品 01" },
+    "2": { "file": "", "name": "展品 02" },
+    "3": { "file": "", "name": "展品 03" },
+    "4": { "file": "", "name": "展品 04" },
+    "5": { "file": "", "name": "展品 05" },
+    "6": { "file": "", "name": "展品 06" },
+    "7": { "file": "", "name": "展品 07" },
+    "8": { "file": "", "name": "展品 08" },
+    "9": { "file": "", "name": "展品 09" }
+  }
+}
