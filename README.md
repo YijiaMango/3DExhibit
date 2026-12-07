@@ -1,8 +1,5 @@
 ﻿# 3DExhibit
 
-本機路徑：`Innerpage_SaaS/APP/3DExhibit`（不要放在 WebPage 外層）。
-
-獨立 GitHub 庫：https://github.com/YijiaMango/3DExhibit  
 Pages：https://yijiamango.github.io/3DExhibit/
 
 ## 使用
