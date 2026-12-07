@@ -145,14 +145,14 @@
 <body class="text-ink antialiased flex flex-col h-[100dvh]">
   <header class="shrink-0 z-40 border-b border-stage-700/70 bg-stage-950/85 backdrop-blur-md" style="padding-top: var(--sat); padding-left: var(--sal); padding-right: var(--sar);">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
-      <div class="min-w-0 flex items-center justify-between gap-2">
+      <div class="min-w-0 flex items-baseline justify-between gap-2">
         <div class="font-bold tracking-wider text-base sm:text-xl"><span class="text-white">Yijia</span> <span class="text-spot">3DExhibit</span></div>
-        <div class="flex items-center gap-2 shrink-0">
-          <button type="button" id="startBtn" disabled>啟動追蹤</button>
-          <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261208</div>
-        </div>
+        <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261208</div>
       </div>
-      <div id="slotHud" aria-label="展品槽位"></div>
+      <div class="flex items-center justify-center gap-2 flex-wrap">
+        <div id="slotHud" aria-label="展品槽位"></div>
+        <button type="button" id="startBtn" disabled>啟動追蹤</button>
+      </div>
     </div>
   </header>
 
