@@ -989,7 +989,7 @@
   let mode = MODES.includes(localStorage.getItem('3dexhibit.mode')) ? localStorage.getItem('3dexhibit.mode') : 'rotate';
   let cameraUtil = null;
   let trackOn = false;
-  const rot = { spin: 0, pitch: 0, zoom: 0, dragging: false, idleUntil: 0, lastX: 0, lastY: 0 };
+  const rot = { spin: 0, pitch: 0, zoom: 0, dragging: false, lastX: 0, lastY: 0 };
 
   function resetFace() {
     faceRest = null;
@@ -1050,24 +1050,37 @@
   document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
   const vpEl = $('viewport');
+  const pointers = new Map();
+  let pinchDist = 0;
+  const pinchSpan = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   vpEl.addEventListener('pointerdown', (e) => {
     if (mode !== 'rotate') return;
-    rot.dragging = true;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { vpEl.setPointerCapture(e.pointerId); } catch {}
+    rot.dragging = pointers.size === 1;
     rot.lastX = e.clientX;
     rot.lastY = e.clientY;
-    vpEl.setPointerCapture(e.pointerId);
+    if (pointers.size === 2) pinchDist = pinchSpan();
   });
   vpEl.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const d = pinchSpan();
+      if (pinchDist) rot.zoom = THREE.MathUtils.clamp(rot.zoom + (d - pinchDist) * 0.004, -0.6, 0.6);
+      pinchDist = d;
+      return;
+    }
     if (!rot.dragging) return;
     rot.spin += (e.clientX - rot.lastX) * 0.008;
     rot.pitch = THREE.MathUtils.clamp(rot.pitch + (e.clientY - rot.lastY) * 0.005, -0.6, 0.6);
     rot.lastX = e.clientX;
     rot.lastY = e.clientY;
   });
-  ['pointerup', 'pointercancel'].forEach((t) => vpEl.addEventListener(t, () => {
-    if (!rot.dragging) return;
+  ['pointerup', 'pointercancel'].forEach((t) => vpEl.addEventListener(t, (e) => {
+    pointers.delete(e.pointerId);
+    pinchDist = 0;
     rot.dragging = false;
-    rot.idleUntil = clock.elapsedTime + 2;
   }));
   vpEl.addEventListener('wheel', (e) => {
     if (mode !== 'rotate') return;
@@ -1076,11 +1089,10 @@
   }, { passive: false });
 
   function applyRotate(dt, t) {
-    if (!rot.dragging && t > rot.idleUntil) rot.spin += dt * 0.35;
     targetX = 0;
     targetY = 0;
     targetZ = initialCamZ * (1 - rot.zoom * 0.5);
-    modelRoot.rotation.y = rot.spin;
+    modelRoot.rotation.y += (rot.spin - modelRoot.rotation.y) * 0.35;
     modelRoot.rotation.x += (rot.pitch - modelRoot.rotation.x) * CAM_LERP;
   }
 
