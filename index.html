@@ -57,6 +57,8 @@
       width: 100% !important;
       height: 100% !important;
     }
+    body.fs > header, body.fs #toast { display: none; }
+    body.fs #viewport { cursor: none; }
     #modeSeg {
       display: inline-flex;
       padding: 0.12rem;
@@ -833,7 +835,12 @@
     if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     else (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl);
   }
-  ['fullscreenchange', 'webkitfullscreenchange'].forEach((t) => document.addEventListener(t, () => { renderSlotHud(); resize(); }));
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((t) => document.addEventListener(t, () => {
+    document.body.classList.toggle('fs', isFullscreen());
+    renderSlotHud();
+    requestAnimationFrame(resize);
+  }));
+  $('viewport').addEventListener('dblclick', () => { if (isFullscreen()) toggleFullscreen(); });
 
   async function selectSlot(key) {
     if (!slotOf(key)?.file) {
