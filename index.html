@@ -57,74 +57,29 @@
       width: 100% !important;
       height: 100% !important;
     }
-    #startWrap {
-      position: absolute;
-      inset: 0;
-      z-index: 30;
-      display: grid;
-      place-items: center;
-      pointer-events: none;
+    #modeSeg {
+      display: inline-flex;
+      padding: 0.12rem;
+      gap: 0.12rem;
+      border-radius: 9999px;
+      background: rgba(18, 16, 14, 0.55);
+      border: 1px solid rgba(61, 52, 43, 0.85);
     }
-    #startWrap.hidden { display: none; }
-    .start-orbit {
-      position: relative;
-      width: 7.5rem;
-      height: 7.5rem;
-      display: grid;
-      place-items: center;
+    #modeSeg button {
+      padding: 0.15rem 0.6rem;
+      border-radius: 9999px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: #a89880;
+      transition: background 0.15s ease, color 0.15s ease;
     }
-    .start-wave {
-      position: absolute;
-      inset: 0;
-      border-radius: 50%;
-      border: 2.5px solid rgba(232, 192, 120, 0.95);
-      pointer-events: none;
-      animation: start-ripple 2.4s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
-    }
-    .start-wave:nth-child(2) { animation-delay: 0.8s; border-color: rgba(212, 161, 74, 0.9); }
-    .start-wave:nth-child(3) { animation-delay: 1.6s; border-color: rgba(232, 192, 120, 0.85); }
-    @keyframes start-ripple {
-      0% { transform: scale(1); opacity: 1; }
-      55% { opacity: 0.55; }
-      100% { transform: scale(1.32); opacity: 0; }
-    }
-    @keyframes start-breathe {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.04); }
-    }
-    #startBtn {
-      pointer-events: auto;
-      position: relative;
-      z-index: 1;
-      width: 7.5rem;
-      height: 7.5rem;
-      padding: 0.5rem;
-      border-radius: 50%;
-      border: 3.5px solid #d4a14a;
-      box-shadow: none;
+    #modeSeg button.on {
       background: #e8c078;
       color: #12100e;
-      font-size: 0.85rem;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      line-height: 1.35;
-      white-space: pre-line;
-      text-align: center;
-      transition: background 0.15s ease, opacity 0.15s ease;
     }
-    #startWrap.ready #startBtn:not(:disabled) {
-      animation: start-breathe 2.8s ease-in-out infinite;
-    }
-    #startBtn:not(:disabled):hover {
-      background: #f0d090;
-    }
-    #startBtn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      animation: none;
-    }
-    #startWrap:not(.ready) .start-wave { animation-play-state: paused; opacity: 0.25; }
-    #startWrap.ready .start-wave { animation-play-state: running; }
+    #viewport.grab { cursor: grab; touch-action: none; }
+    #viewport.grab:active { cursor: grabbing; }
     #loading {
       position: absolute;
       inset: 0;
@@ -173,6 +128,10 @@
     }
     .slot-key.empty { opacity: 0.35; cursor: default; }
     .slot-key.up { color: #d4a14a; }
+    @media (max-width: 400px) {
+      #slotHud { gap: 0.2rem; }
+      .slot-key { width: 1.5rem; height: 1.5rem; font-size: 0.62rem; }
+    }
     #viewport.drop { outline: 2px dashed #d4a14a; outline-offset: -8px; }
     #webcam { display: none; }
     #toast {
@@ -201,9 +160,16 @@
 <body class="text-ink antialiased flex flex-col h-[100dvh]">
   <header class="shrink-0 z-40 border-b border-stage-700/70 bg-stage-950/85 backdrop-blur-md" style="padding-top: var(--sat); padding-left: var(--sal); padding-right: var(--sar);">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
-      <div class="min-w-0 flex items-baseline justify-between gap-2">
-        <div class="font-bold tracking-wider text-base sm:text-xl"><span class="text-white">Yijia Mango</span> <span class="text-spot">3DExhibit</span></div>
-        <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261212</div>
+      <div class="min-w-0 flex items-center justify-between gap-2">
+        <div class="min-w-0 truncate font-bold tracking-wider text-base sm:text-xl whitespace-nowrap"><span class="text-white hidden min-[480px]:inline">Yijia Mango </span><span class="text-spot">3DExhibit</span></div>
+        <div class="flex shrink-0 items-center gap-2">
+          <div id="modeSeg" role="tablist" aria-label="觀看模式">
+            <button type="button" data-mode="rotate">旋轉</button>
+            <button type="button" data-mode="fly">飛行</button>
+            <button type="button" data-mode="track">追蹤</button>
+          </div>
+          <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261212</div>
+        </div>
       </div>
       <div id="slotHud" aria-label="展品槽位"></div>
     </div>
@@ -211,15 +177,6 @@
 
   <main class="relative flex-1 min-h-0 overflow-hidden">
     <div id="viewport"></div>
-    <div id="startWrap">
-      <div class="start-orbit">
-        <span class="start-wave" aria-hidden="true"></span>
-        <span class="start-wave" aria-hidden="true"></span>
-        <span class="start-wave" aria-hidden="true"></span>
-        <button type="button" id="startBtn" disabled>啟動
-追蹤</button>
-      </div>
-    </div>
     <div id="loading" aria-hidden="true"></div>
     <video id="webcam" playsinline muted></video>
     <input type="file" id="glbInput" accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.3mf,.dae" hidden />
@@ -292,7 +249,6 @@
 
   let targetX = 0, targetY = 0, targetZ = initialCamZ;
   const clock = new THREE.Clock();
-  const startBtn = $('startBtn');
   const videoElement = $('webcam');
 
   const YAW_MAX = 0.88;
@@ -924,8 +880,6 @@
       if (meltFx) { meltFx.active = false; meltFx = null; }
     } finally {
       loadingModel = false;
-      startBtn.disabled = false;
-      $('startWrap').classList.add('ready');
     }
   }
 
@@ -1024,31 +978,115 @@
     faceSig.conf = Math.min(1, faceSig.conf * 0.45 + 0.55);
   });
 
-  startBtn.addEventListener('click', async () => {
-    startBtn.disabled = true;
-    $('startWrap').classList.remove('ready');
+  const MODES = ['rotate', 'fly', 'track'];
+  let mode = MODES.includes(localStorage.getItem('3dexhibit.mode')) ? localStorage.getItem('3dexhibit.mode') : 'rotate';
+  let cameraUtil = null;
+  let trackOn = false;
+  const rot = { spin: 0, pitch: 0, zoom: 0, dragging: false, idleUntil: 0, lastX: 0, lastY: 0 };
+
+  function resetFace() {
     faceRest = null;
     restCalibLeft = REST_CALIB_FRAMES;
     faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
     faceFilt.yaw = faceFilt.pitch = faceFilt.zoom = 0;
+    faceSig.yaw = faceSig.pitch = faceSig.zoom = 0;
+    faceSig.conf = 0;
+  }
+
+  async function startTracking() {
+    resetFace();
     try {
       if (faceMesh.initialize) await faceMesh.initialize();
-      const cameraUtil = new Camera(videoElement, {
+      cameraUtil = cameraUtil || new Camera(videoElement, {
         onFrame: async () => {
-          if (videoElement.readyState >= 2) await faceMesh.send({ image: videoElement });
+          if (trackOn && videoElement.readyState >= 2) await faceMesh.send({ image: videoElement });
         },
         width: 640,
         height: 480
       });
+      trackOn = true;
       await cameraUtil.start();
-      $('startWrap').classList.add('hidden');
     } catch (err) {
       console.error(err);
+      trackOn = false;
       toast('無法開啟相機');
-      startBtn.disabled = false;
-      $('startWrap').classList.add('ready');
+      setMode('rotate');
     }
+  }
+
+  function stopTracking() {
+    trackOn = false;
+    try { cameraUtil?.stop(); } catch {}
+    const s = videoElement.srcObject;
+    if (s) s.getTracks().forEach((tr) => tr.stop());
+    videoElement.srcObject = null;
+    cameraUtil = null;
+  }
+
+  function setMode(next) {
+    if (!MODES.includes(next)) return;
+    const prev = mode;
+    mode = next;
+    localStorage.setItem('3dexhibit.mode', mode);
+    const y = modelRoot.rotation.y;
+    modelRoot.rotation.y = Math.atan2(Math.sin(y), Math.cos(y));
+    rot.spin = modelRoot.rotation.y;
+    rot.pitch = modelRoot.rotation.x;
+    document.querySelectorAll('#modeSeg button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.mode === mode);
+      b.setAttribute('aria-selected', b.dataset.mode === mode);
+    });
+    $('viewport').classList.toggle('grab', mode === 'rotate');
+    if (mode === 'track' && !trackOn) startTracking();
+    if (mode !== 'track' && prev === 'track') stopTracking();
+  }
+  document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  const vpEl = $('viewport');
+  vpEl.addEventListener('pointerdown', (e) => {
+    if (mode !== 'rotate') return;
+    rot.dragging = true;
+    rot.lastX = e.clientX;
+    rot.lastY = e.clientY;
+    vpEl.setPointerCapture(e.pointerId);
   });
+  vpEl.addEventListener('pointermove', (e) => {
+    if (!rot.dragging) return;
+    rot.spin += (e.clientX - rot.lastX) * 0.008;
+    rot.pitch = THREE.MathUtils.clamp(rot.pitch + (e.clientY - rot.lastY) * 0.005, -0.6, 0.6);
+    rot.lastX = e.clientX;
+    rot.lastY = e.clientY;
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => vpEl.addEventListener(t, () => {
+    if (!rot.dragging) return;
+    rot.dragging = false;
+    rot.idleUntil = clock.elapsedTime + 2;
+  }));
+  vpEl.addEventListener('wheel', (e) => {
+    if (mode !== 'rotate') return;
+    e.preventDefault();
+    rot.zoom = THREE.MathUtils.clamp(rot.zoom - e.deltaY * 0.0012, -0.6, 0.6);
+  }, { passive: false });
+
+  function applyRotate(dt, t) {
+    if (!rot.dragging && t > rot.idleUntil) rot.spin += dt * 0.35;
+    targetX = 0;
+    targetY = 0;
+    targetZ = initialCamZ * (1 - rot.zoom * 0.5);
+    modelRoot.rotation.y = rot.spin;
+    modelRoot.rotation.x += (rot.pitch - modelRoot.rotation.x) * CAM_LERP;
+  }
+
+  function applyFly(t) {
+    const yaw = t * 0.16;
+    const pitch = 0.18 + Math.sin(t * 0.21) * 0.32;
+    const radius = initialCamZ * (1.05 + Math.sin(t * 0.13) * 0.28);
+    targetX = Math.sin(yaw) * Math.cos(pitch) * radius;
+    targetY = Math.sin(pitch) * radius;
+    targetZ = Math.cos(yaw) * Math.cos(pitch) * radius;
+    modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.05;
+    modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.05;
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
@@ -1069,14 +1107,21 @@
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    updateTrackingFilter(dt);
-    camera.position.x += (targetX - camera.position.x) * CAM_LERP;
-    camera.position.y += (targetY - camera.position.y) * CAM_LERP;
-    camera.position.z += (targetZ - camera.position.z) * CAM_LERP;
-    const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
-    const modelPitch = orbitPitch * 0.35;
-    modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
-    modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
+    const camLerp = mode === 'fly' ? 0.04 : CAM_LERP;
+    if (mode === 'track') {
+      updateTrackingFilter(dt);
+      const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
+      const modelPitch = orbitPitch * 0.35;
+      modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
+      modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
+    } else if (mode === 'rotate') {
+      applyRotate(dt, t);
+    } else {
+      applyFly(t);
+    }
+    camera.position.x += (targetX - camera.position.x) * camLerp;
+    camera.position.y += (targetY - camera.position.y) * camLerp;
+    camera.position.z += (targetZ - camera.position.z) * camLerp;
     camera.lookAt(lookAt);
     if (!tickMelt(dt)) {
       renderer.setRenderTarget(null);
@@ -1104,6 +1149,7 @@
     }
   }
 
+  setMode(mode === 'track' ? 'rotate' : mode);
   animate();
   boot();
 })();
