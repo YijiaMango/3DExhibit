@@ -1043,7 +1043,14 @@
       b.classList.toggle('on', b.dataset.mode === mode);
       b.setAttribute('aria-selected', b.dataset.mode === mode);
     });
-    $('viewport').classList.toggle('grab', mode === 'rotate');
+    $('viewport').classList.toggle('grab', mode !== 'track');
+    if (mode === 'fly' && prev !== 'fly') {
+      const f = lookAt.clone().sub(camera.position).normalize();
+      fly.pos.copy(camera.position);
+      fly.yaw = Math.atan2(-f.x, -f.z);
+      fly.pitch = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
+      fly.vel.set(0, 0, 0);
+    }
     if (mode === 'track' && !trackOn) startTracking();
     if (mode !== 'track' && prev === 'track') stopTracking();
   }
@@ -1054,7 +1061,7 @@
   let pinchDist = 0;
   const pinchSpan = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   vpEl.addEventListener('pointerdown', (e) => {
-    if (mode !== 'rotate') return;
+    if (mode === 'track') return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { vpEl.setPointerCapture(e.pointerId); } catch {}
     rot.dragging = pointers.size === 1;
@@ -1067,13 +1074,23 @@
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
       const d = pinchSpan();
-      if (pinchDist) rot.zoom = THREE.MathUtils.clamp(rot.zoom + (d - pinchDist) * 0.004, -0.6, 0.6);
+      if (pinchDist) {
+        if (mode === 'fly') flyForward((d - pinchDist) * 0.006);
+        else rot.zoom = THREE.MathUtils.clamp(rot.zoom + (d - pinchDist) * 0.004, -0.6, 0.6);
+      }
       pinchDist = d;
       return;
     }
     if (!rot.dragging) return;
-    rot.spin += (e.clientX - rot.lastX) * 0.008;
-    rot.pitch = THREE.MathUtils.clamp(rot.pitch + (e.clientY - rot.lastY) * 0.005, -0.6, 0.6);
+    const dx = e.clientX - rot.lastX;
+    const dy = e.clientY - rot.lastY;
+    if (mode === 'fly') {
+      fly.yaw -= dx * 0.004;
+      fly.pitch = THREE.MathUtils.clamp(fly.pitch - dy * 0.004, -1.45, 1.45);
+    } else {
+      rot.spin += dx * 0.008;
+      rot.pitch = THREE.MathUtils.clamp(rot.pitch + dy * 0.005, -0.6, 0.6);
+    }
     rot.lastX = e.clientX;
     rot.lastY = e.clientY;
   });
@@ -1083,9 +1100,10 @@
     rot.dragging = false;
   }));
   vpEl.addEventListener('wheel', (e) => {
-    if (mode !== 'rotate') return;
+    if (mode === 'track') return;
     e.preventDefault();
-    rot.zoom = THREE.MathUtils.clamp(rot.zoom - e.deltaY * 0.0012, -0.6, 0.6);
+    if (mode === 'fly') flyForward(-e.deltaY * 0.0025);
+    else rot.zoom = THREE.MathUtils.clamp(rot.zoom - e.deltaY * 0.0012, -0.6, 0.6);
   }, { passive: false });
 
   function applyRotate(dt, t) {
@@ -1096,18 +1114,40 @@
     modelRoot.rotation.x += (rot.pitch - modelRoot.rotation.x) * CAM_LERP;
   }
 
-  function applyFly(t) {
-    const yaw = t * 0.16;
-    const pitch = 0.18 + Math.sin(t * 0.21) * 0.32;
-    const radius = initialCamZ * (1.05 + Math.sin(t * 0.13) * 0.28);
-    targetX = Math.sin(yaw) * Math.cos(pitch) * radius;
-    targetY = Math.sin(pitch) * radius;
-    targetZ = Math.cos(yaw) * Math.cos(pitch) * radius;
+  const fly = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, vel: new THREE.Vector3() };
+  const keys = new Set();
+  const FLY_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+  const flyDir = () => new THREE.Vector3(-Math.sin(fly.yaw) * Math.cos(fly.pitch), Math.sin(fly.pitch), -Math.cos(fly.yaw) * Math.cos(fly.pitch));
+  function flyForward(amount) {
+    fly.pos.addScaledVector(flyDir(), amount * initialCamZ);
+  }
+
+  function applyFly(dt) {
+    const right = new THREE.Vector3(Math.cos(fly.yaw), 0, -Math.sin(fly.yaw));
+    const want = new THREE.Vector3();
+    const k = (...c) => c.some((x) => keys.has(x));
+    if (k('KeyW', 'ArrowUp')) want.addScaledVector(flyDir(), 1);
+    if (k('KeyS', 'ArrowDown')) want.addScaledVector(flyDir(), -1);
+    if (k('KeyD', 'ArrowRight')) want.add(right);
+    if (k('KeyA', 'ArrowLeft')) want.sub(right);
+    if (k('KeyE', 'Space')) want.y += 1;
+    if (k('KeyQ')) want.y -= 1;
+    if (want.lengthSq()) want.normalize().multiplyScalar(initialCamZ * 0.9 * (k('ShiftLeft', 'ShiftRight') ? 2.5 : 1));
+    fly.vel.lerp(want, 1 - Math.exp(-8 * dt));
+    if (!want.lengthSq() && fly.vel.length() < initialCamZ * 0.01) fly.vel.set(0, 0, 0);
+    fly.pos.addScaledVector(fly.vel, dt);
     modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.05;
     modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.05;
   }
 
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+
   window.addEventListener('keydown', (e) => {
+    if (FLY_KEYS.includes(e.code)) {
+      keys.add(e.code);
+      if (mode === 'fly') e.preventDefault();
+    }
     if (e.repeat) return;
     if ((e.key === 'f' || e.key === 'F') && fsSupported && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
@@ -1126,7 +1166,7 @@
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    const camLerp = mode === 'fly' ? 0.04 : CAM_LERP;
+    const camLerp = CAM_LERP;
     if (mode === 'track') {
       updateTrackingFilter(dt);
       const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
@@ -1136,12 +1176,17 @@
     } else if (mode === 'rotate') {
       applyRotate(dt, t);
     } else {
-      applyFly(t);
+      applyFly(dt);
     }
-    camera.position.x += (targetX - camera.position.x) * camLerp;
-    camera.position.y += (targetY - camera.position.y) * camLerp;
-    camera.position.z += (targetZ - camera.position.z) * camLerp;
-    camera.lookAt(lookAt);
+    if (mode === 'fly') {
+      camera.position.copy(fly.pos);
+      camera.rotation.set(fly.pitch, fly.yaw, 0, 'YXZ');
+    } else {
+      camera.position.x += (targetX - camera.position.x) * camLerp;
+      camera.position.y += (targetY - camera.position.y) * camLerp;
+      camera.position.z += (targetZ - camera.position.z) * camLerp;
+      camera.lookAt(lookAt);
+    }
     if (!tickMelt(dt)) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
