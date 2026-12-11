@@ -990,7 +990,7 @@
   });
 
   const MODES = ['rotate', 'fly', 'track'];
-  let mode = MODES.includes(localStorage.getItem('3dexhibit.mode')) ? localStorage.getItem('3dexhibit.mode') : 'rotate';
+  let mode = 'rotate';
   let cameraUtil = null;
   let trackOn = false;
   const rot = { spin: 0, pitch: 0, zoom: 0, dragging: false, lastX: 0, lastY: 0 };
@@ -1038,7 +1038,6 @@
     if (!MODES.includes(next)) return;
     const prev = mode;
     mode = next;
-    localStorage.setItem('3dexhibit.mode', mode);
     const y = modelRoot.rotation.y;
     modelRoot.rotation.y = Math.atan2(Math.sin(y), Math.cos(y));
     rot.spin = modelRoot.rotation.y;
@@ -1217,7 +1216,7 @@
     }
   }
 
-  setMode(mode === 'track' ? 'rotate' : mode);
+  setMode('rotate');
   animate();
   boot();
 })();
