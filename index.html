@@ -857,7 +857,27 @@
       btn.addEventListener('click', () => { selectSlot(key); });
       hud.appendChild(btn);
     }
+    if (fsSupported) {
+      const fs = document.createElement('button');
+      fs.type = 'button';
+      fs.className = 'slot-key up';
+      fs.title = isFullscreen() ? '離開全螢幕' : '全螢幕';
+      fs.innerHTML = isFullscreen()
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+      fs.addEventListener('click', toggleFullscreen);
+      hud.appendChild(fs);
+    }
   }
+
+  const docEl = document.documentElement;
+  const fsSupported = !!(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+  const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function toggleFullscreen() {
+    if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl);
+  }
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((t) => document.addEventListener(t, () => { renderSlotHud(); resize(); }));
 
   async function selectSlot(key) {
     if (!slotOf(key)?.file) {
@@ -1032,6 +1052,11 @@
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
+    if ((e.key === 'f' || e.key === 'F') && fsSupported && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    }
     if (e.key >= '0' && e.key <= '9') {
       e.preventDefault();
       selectSlot(e.key);
