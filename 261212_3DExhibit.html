@@ -168,16 +168,14 @@
 <body class="text-ink antialiased flex flex-col h-[100dvh]">
   <header class="shrink-0 z-40 border-b border-stage-700/70 bg-stage-950/85 backdrop-blur-md" style="padding-top: var(--sat); padding-left: var(--sal); padding-right: var(--sar);">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
-      <div class="min-w-0 flex items-center justify-between gap-2">
-        <div class="min-w-0 truncate font-bold tracking-wider text-base sm:text-xl whitespace-nowrap"><span class="text-white hidden min-[480px]:inline">Yijia Mango </span><span class="text-spot">3DExhibit</span></div>
-        <div class="flex shrink-0 items-center gap-2">
-          <div id="modeSeg" role="tablist" aria-label="觀看模式">
-            <button type="button" data-mode="rotate">旋轉</button>
-            <button type="button" data-mode="fly">飛行</button>
-            <button type="button" data-mode="track">追蹤</button>
-          </div>
-          <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261212</div>
+      <div class="min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div class="min-w-0 truncate font-bold tracking-wider text-base sm:text-xl whitespace-nowrap"><span class="text-white hidden min-[640px]:inline">Yijia Mango </span><span class="text-spot">3DExhibit</span></div>
+        <div id="modeSeg" role="tablist" aria-label="觀看模式">
+          <button type="button" data-mode="rotate">旋轉</button>
+          <button type="button" data-mode="fly">飛行</button>
+          <button type="button" data-mode="track">追蹤</button>
         </div>
+        <div class="justify-self-end font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261212</div>
       </div>
       <div id="slotHud" aria-label="展品槽位"></div>
     </div>
