@@ -172,8 +172,7 @@
       background: rgba(212, 161, 74, 0.18);
     }
     .slot-key.empty { opacity: 0.35; cursor: default; }
-    .slot-key.up { color: #d4a14a; font-size: 0.85rem; }
-    .slot-key.user.empty { opacity: 0.55; cursor: pointer; }
+    .slot-key.up { color: #d4a14a; }
     #viewport.drop { outline: 2px dashed #d4a14a; outline-offset: -8px; }
     #webcam { display: none; }
     #toast {
@@ -839,23 +838,22 @@
     hud.innerHTML = '';
     const up = document.createElement('button');
     up.type = 'button';
-    up.className = 'slot-key up';
-    up.textContent = '⇪';
-    up.title = '上傳自己的 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '，顯示在 0 號）';
+    up.className = 'slot-key up' + (currentSlot === '0' ? ' on' : '');
+    up.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>';
+    up.title = '上傳 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '）';
     up.addEventListener('click', () => $('glbInput').click());
     hud.appendChild(up);
-    for (let i = 0; i <= 9; i++) {
+    for (let i = 1; i <= 9; i++) {
       const key = String(i);
       const slot = slotOf(key) || {};
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'slot-key'
-        + (key === '0' ? ' user' : '')
         + (key === currentSlot ? ' on' : '')
         + (!slot.file ? ' empty' : '');
       btn.textContent = key;
-      btn.title = slot.name || (key === '0' ? '上傳自己的模型' : '展品 ' + key);
-      btn.disabled = !slot.file && key !== '0';
+      btn.title = slot.name || ('展品 ' + key);
+      btn.disabled = !slot.file;
       btn.addEventListener('click', () => { selectSlot(key); });
       hud.appendChild(btn);
     }
