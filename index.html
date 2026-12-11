@@ -223,7 +223,7 @@
     </div>
     <div id="loading" aria-hidden="true"></div>
     <video id="webcam" playsinline muted></video>
-    <input type="file" id="glbInput" accept=".glb,model/gltf-binary" hidden />
+    <input type="file" id="glbInput" accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.3mf,.dae" hidden />
   </main>
   <div id="toast"></div>
 
@@ -381,6 +381,45 @@
         reject
       );
     });
+  }
+
+  const THREE_EX = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
+  const MODEL_EXTS = ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', '3mf', 'dae'];
+  const EXTRA_LOADERS = {
+    obj: { cls: 'OBJLoader', deps: ['loaders/OBJLoader.js'] },
+    fbx: { cls: 'FBXLoader', deps: ['libs/fflate.min.js', 'loaders/FBXLoader.js'] },
+    stl: { cls: 'STLLoader', deps: ['loaders/STLLoader.js'] },
+    ply: { cls: 'PLYLoader', deps: ['loaders/PLYLoader.js'] },
+    '3mf': { cls: 'ThreeMFLoader', deps: ['libs/fflate.min.js', 'loaders/3MFLoader.js'] },
+    dae: { cls: 'ColladaLoader', deps: ['loaders/TGALoader.js', 'loaders/ColladaLoader.js'] }
+  };
+  const scriptCache = {};
+  const loadScript = (src) => (scriptCache[src] ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => { delete scriptCache[src]; reject(new Error('載入器下載失敗')); };
+    document.head.appendChild(s);
+  }));
+  const extOf = (name) => (String(name).match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+
+  async function loadModel(url, ext) {
+    ext = ext || extOf(url) || 'glb';
+    if (ext === 'glb' || ext === 'gltf') return loadGltf(url);
+    const def = EXTRA_LOADERS[ext];
+    if (!def) throw new Error('不支援的格式：' + ext);
+    for (const d of def.deps) await loadScript(THREE_EX + d);
+    const res = await new Promise((resolve, reject) => new THREE[def.cls]().load(url, resolve, undefined, reject));
+    if (res?.isBufferGeometry) {
+      if (!res.attributes.normal) res.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ color: 0xbdb5a8, roughness: 0.55, metalness: 0.05, vertexColors: !!res.attributes.color });
+      const mesh = new THREE.Mesh(res, mat);
+      if (ext === 'stl') mesh.rotation.x = -Math.PI / 2;
+      const g = new THREE.Group();
+      g.add(mesh);
+      return { scene: g };
+    }
+    return { scene: res.scene || res };
   }
 
   function loadEnv() {
@@ -770,27 +809,28 @@
     });
   }
 
-  function setUserModel(blob, name) {
+  function setUserModel(blob, name, ext) {
     if (userSlot?.file) URL.revokeObjectURL(userSlot.file);
-    userSlot = { file: URL.createObjectURL(blob), name: name || '我的模型' };
+    userSlot = { file: URL.createObjectURL(blob), name: name || '我的模型', ext: ext || 'glb' };
   }
 
   async function useUserFile(file) {
     if (!file) return;
-    if (!/\.glb$/i.test(file.name) && file.type !== 'model/gltf-binary') {
-      toast('只支援 .glb');
+    const ext = extOf(file.name);
+    if (!MODEL_EXTS.includes(ext)) {
+      toast('支援 ' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／'));
       return;
     }
     if (loadingModel) return;
-    setUserModel(file, file.name.replace(/\.glb$/i, ''));
-    userStore('readwrite', (s) => s.put({ blob: file, name: userSlot.name }, 'user')).catch(() => {});
+    setUserModel(file, file.name.replace(/\.[^.]+$/, ''), ext);
+    userStore('readwrite', (s) => s.put({ blob: file, name: userSlot.name, ext }, 'user')).catch(() => {});
     await selectSlot('0');
   }
 
   async function restoreUserModel() {
     try {
       const v = await userStore('readonly', (s) => s.get('user'));
-      if (v?.blob) setUserModel(v.blob, v.name);
+      if (v?.blob) setUserModel(v.blob, v.name, v.ext);
     } catch {}
   }
 
@@ -801,7 +841,7 @@
     up.type = 'button';
     up.className = 'slot-key up';
     up.textContent = '⇪';
-    up.title = '上傳自己的 GLB（顯示在 0 號）';
+    up.title = '上傳自己的 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '，顯示在 0 號）';
     up.addEventListener('click', () => $('glbInput').click());
     hud.appendChild(up);
     for (let i = 0; i <= 9; i++) {
@@ -859,7 +899,7 @@
     try {
       const url = resolveUrl(slot.file);
       // 過場與載入並行：融化先到 0.5 待機，模型好再接 0.5→1
-      await morphSwapModel(loadGltf(url));
+      await morphSwapModel(loadModel(url, slot.ext || extOf(slot.file)));
     } catch (err) {
       console.error(err);
       toast('載入失敗');
