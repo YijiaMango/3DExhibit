@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
   <meta name="theme-color" content="#12100e" />
-  <title>Yijia 3DExhibit</title>
+  <title>Yijia Mango 3DExhibit</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -172,6 +172,9 @@
       background: rgba(212, 161, 74, 0.18);
     }
     .slot-key.empty { opacity: 0.35; cursor: default; }
+    .slot-key.up { color: #d4a14a; font-size: 0.85rem; }
+    .slot-key.user.empty { opacity: 0.55; cursor: pointer; }
+    #viewport.drop { outline: 2px dashed #d4a14a; outline-offset: -8px; }
     #webcam { display: none; }
     #toast {
       position: fixed;
@@ -200,8 +203,8 @@
   <header class="shrink-0 z-40 border-b border-stage-700/70 bg-stage-950/85 backdrop-blur-md" style="padding-top: var(--sat); padding-left: var(--sal); padding-right: var(--sar);">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
       <div class="min-w-0 flex items-baseline justify-between gap-2">
-        <div class="font-bold tracking-wider text-base sm:text-xl"><span class="text-white">Yijia</span> <span class="text-spot">3DExhibit</span></div>
-        <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261208</div>
+        <div class="font-bold tracking-wider text-base sm:text-xl"><span class="text-white">Yijia Mango</span> <span class="text-spot">3DExhibit</span></div>
+        <div class="font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500">v.261212</div>
       </div>
       <div id="slotHud" aria-label="展品槽位"></div>
     </div>
@@ -220,6 +223,7 @@
     </div>
     <div id="loading" aria-hidden="true"></div>
     <video id="webcam" playsinline muted></video>
+    <input type="file" id="glbInput" accept=".glb,model/gltf-binary" hidden />
   </main>
   <div id="toast"></div>
 
@@ -363,7 +367,7 @@
 
   function resolveUrl(rel) {
     if (!rel) return '';
-    if (/^https?:\/\//i.test(rel)) return rel;
+    if (/^(https?:|blob:)/i.test(rel)) return rel;
     const base = libBase || '';
     return base + rel.replace(/^\.\//, '');
   }
@@ -747,28 +751,80 @@
     sun.shadow.camera.updateProjectionMatrix();
   }
 
+  let userSlot = null;
+  const slotOf = (key) => (key === '0' ? userSlot : manifest?.slots?.[key]);
+
+  const userDb = () => new Promise((resolve, reject) => {
+    const r = indexedDB.open('3dexhibit', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  async function userStore(mode, fn) {
+    const db = await userDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', mode);
+      const req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function setUserModel(blob, name) {
+    if (userSlot?.file) URL.revokeObjectURL(userSlot.file);
+    userSlot = { file: URL.createObjectURL(blob), name: name || '我的模型' };
+  }
+
+  async function useUserFile(file) {
+    if (!file) return;
+    if (!/\.glb$/i.test(file.name) && file.type !== 'model/gltf-binary') {
+      toast('只支援 .glb');
+      return;
+    }
+    if (loadingModel) return;
+    setUserModel(file, file.name.replace(/\.glb$/i, ''));
+    userStore('readwrite', (s) => s.put({ blob: file, name: userSlot.name }, 'user')).catch(() => {});
+    await selectSlot('0');
+  }
+
+  async function restoreUserModel() {
+    try {
+      const v = await userStore('readonly', (s) => s.get('user'));
+      if (v?.blob) setUserModel(v.blob, v.name);
+    } catch {}
+  }
+
   function renderSlotHud() {
     const hud = $('slotHud');
     hud.innerHTML = '';
-    for (let i = 1; i <= 9; i++) {
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'slot-key up';
+    up.textContent = '⇪';
+    up.title = '上傳自己的 GLB（顯示在 0 號）';
+    up.addEventListener('click', () => $('glbInput').click());
+    hud.appendChild(up);
+    for (let i = 0; i <= 9; i++) {
       const key = String(i);
-      const slot = manifest?.slots?.[key] || {};
+      const slot = slotOf(key) || {};
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'slot-key'
+        + (key === '0' ? ' user' : '')
         + (key === currentSlot ? ' on' : '')
         + (!slot.file ? ' empty' : '');
       btn.textContent = key;
-      btn.title = slot.name || ('展品 ' + key);
-      btn.disabled = !slot.file;
+      btn.title = slot.name || (key === '0' ? '上傳自己的模型' : '展品 ' + key);
+      btn.disabled = !slot.file && key !== '0';
       btn.addEventListener('click', () => { selectSlot(key); });
       hud.appendChild(btn);
     }
   }
 
   async function selectSlot(key) {
-    if (!manifest?.slots?.[key]?.file) {
-      toast('槽位 ' + key + ' 尚無模型');
+    if (!slotOf(key)?.file) {
+      if (key === '0') $('glbInput').click();
+      else toast('槽位 ' + key + ' 尚無模型');
       return;
     }
     if (loadingModel) return;
@@ -777,8 +833,27 @@
     await loadSlotModel(key);
   }
 
+  $('glbInput').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    useUserFile(f);
+  });
+  const vp = $('viewport');
+  ['dragenter', 'dragover'].forEach((t) => window.addEventListener(t, (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault();
+    vp.classList.add('drop');
+  }));
+  ['dragleave', 'drop'].forEach((t) => window.addEventListener(t, (e) => {
+    if (t === 'dragleave' && e.relatedTarget) return;
+    vp.classList.remove('drop');
+    if (t !== 'drop') return;
+    e.preventDefault();
+    useUserFile(e.dataTransfer?.files?.[0]);
+  }));
+
   async function loadSlotModel(key) {
-    const slot = manifest.slots[key];
+    const slot = slotOf(key);
     if (!slot?.file) return;
     loadingModel = true;
     try {
@@ -919,7 +994,7 @@
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
-    if (e.key >= '1' && e.key <= '9') {
+    if (e.key >= '0' && e.key <= '9') {
       e.preventDefault();
       selectSlot(e.key);
     }
@@ -949,7 +1024,9 @@
   async function boot() {
     try {
       resize();
+      const userP = restoreUserModel();
       manifest = await fetchManifest();
+      await userP;
       renderSlotHud();
       // HDR 背景載，不擋首模
       const envP = loadEnv();
