@@ -88,6 +88,28 @@
     }
     #viewport.grab { cursor: grab; touch-action: none; }
     #viewport.grab:active { cursor: grabbing; }
+    #viewport.empty,
+    #viewport.empty.grab,
+    #viewport.empty.grab:active { cursor: pointer; }
+    #emptyHint {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      display: none;
+      place-items: center;
+      pointer-events: none;
+      text-align: center;
+      color: #8a7a66;
+      font-size: 0.78rem;
+      padding: 1.25rem;
+    }
+    #emptyHint.show { display: grid; }
+    #emptyHint b {
+      display: block;
+      color: #d4a14a;
+      font-size: 0.92rem;
+      margin-bottom: 0.28rem;
+    }
     #loading {
       position: absolute;
       inset: 0;
@@ -175,7 +197,7 @@
           <button type="button" data-mode="fly">飛行</button>
           <button type="button" data-mode="track">追蹤</button>
         </div>
-        <div class="justify-self-end font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261212</div>
+        <div class="justify-self-end font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261214</div>
       </div>
       <div id="slotHud" aria-label="展品槽位"></div>
     </div>
@@ -183,6 +205,7 @@
 
   <main class="relative flex-1 min-h-0 overflow-hidden">
     <div id="viewport"></div>
+    <div id="emptyHint" aria-hidden="true"><div><b>點擊或拖放上傳模型</b>GLB／GLTF／OBJ／FBX／STL／PLY／3MF／DAE</div></div>
     <div id="loading" aria-hidden="true"></div>
     <video id="webcam" playsinline muted></video>
     <input type="file" id="glbInput" accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.3mf,.dae" hidden />
@@ -803,7 +826,7 @@
     up.className = 'slot-key up' + (currentSlot === '0' ? ' on' : '');
     up.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>';
     up.title = '上傳 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '）';
-    up.addEventListener('click', () => $('glbInput').click());
+    up.addEventListener('click', openUpload);
     hud.appendChild(up);
     for (let i = 1; i <= 9; i++) {
       const key = String(i);
@@ -846,9 +869,28 @@
   }));
   $('viewport').addEventListener('dblclick', () => { if (isFullscreen()) toggleFullscreen(); });
 
+  function sceneHasModel() {
+    return modelRoot.children.length > 0;
+  }
+
+  function openUpload() {
+    if (loadingModel) return;
+    $('glbInput').click();
+  }
+
+  function syncEmptyUi() {
+    const empty = !loadingModel && !sceneHasModel();
+    $('viewport').classList.toggle('empty', empty);
+    const hint = $('emptyHint');
+    if (hint) {
+      hint.classList.toggle('show', empty);
+      hint.setAttribute('aria-hidden', empty ? 'false' : 'true');
+    }
+  }
+
   async function selectSlot(key) {
     if (!slotOf(key)?.file) {
-      if (key === '0') $('glbInput').click();
+      if (key === '0') openUpload();
       else toast('槽位 ' + key + ' 尚無模型');
       return;
     }
@@ -879,8 +921,12 @@
 
   async function loadSlotModel(key) {
     const slot = slotOf(key);
-    if (!slot?.file) return;
+    if (!slot?.file) {
+      syncEmptyUi();
+      return;
+    }
     loadingModel = true;
+    syncEmptyUi();
     try {
       const url = resolveUrl(slot.file);
       // 過場與載入並行：融化先到 0.5 待機，模型好再接 0.5→1
@@ -891,6 +937,7 @@
       if (meltFx) { meltFx.active = false; meltFx = null; }
     } finally {
       loadingModel = false;
+      syncEmptyUi();
     }
   }
 
@@ -1062,17 +1109,29 @@
   const vpEl = $('viewport');
   const pointers = new Map();
   let pinchDist = 0;
+  let pressStart = null;
+  let pinchUsed = false;
   const pinchSpan = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   vpEl.addEventListener('pointerdown', (e) => {
-    if (mode === 'track') return;
+    if (mode === 'track') {
+      if (!sceneHasModel() && !loadingModel) {
+        pressStart = { x: e.clientX, y: e.clientY, moved: false };
+      }
+      return;
+    }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { vpEl.setPointerCapture(e.pointerId); } catch {}
     rot.dragging = pointers.size === 1;
     rot.lastX = e.clientX;
     rot.lastY = e.clientY;
-    if (pointers.size === 2) pinchDist = pinchSpan();
+    pressStart = { x: e.clientX, y: e.clientY, moved: false };
+    if (pointers.size === 2) {
+      pinchDist = pinchSpan();
+      pinchUsed = true;
+    }
   });
   vpEl.addEventListener('pointermove', (e) => {
+    if (pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) pressStart.moved = true;
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
@@ -1101,6 +1160,13 @@
     pointers.delete(e.pointerId);
     pinchDist = 0;
     rot.dragging = false;
+    if (t === 'pointerup' && pressStart && !pressStart.moved && !pinchUsed && !loadingModel && !sceneHasModel()) {
+      openUpload();
+    }
+    if (!pointers.size) {
+      pressStart = null;
+      pinchUsed = false;
+    }
   }));
   vpEl.addEventListener('wheel', (e) => {
     if (mode === 'track') return;
@@ -1209,6 +1275,7 @@
       currentSlot = first;
       renderSlotHud();
       await loadSlotModel(first);
+      syncEmptyUi();
       envP.catch(() => {});
     } catch (err) {
       console.error(err);
