@@ -199,6 +199,9 @@
           <button type="button" id="uploadBtn" class="slot-key up" aria-label="上傳 3D 模型" title="上傳 3D 模型">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>
           </button>
+          <button type="button" id="nfcBtn" class="slot-key up" style="display:none" aria-label="手機 NFC 感應" title="開啟手機 NFC 感應">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.32a7.43 7.43 0 0 1 0 7.36"/><path d="M9.46 6.21a11.76 11.76 0 0 1 0 11.58"/><path d="M12.91 4.1a15.91 15.91 0 0 1 .01 15.8"/><path d="M16.37 2a20.16 20.16 0 0 1 0 20"/></svg>
+          </button>
           <div id="modeSeg" role="tablist" aria-label="觀看模式">
             <button type="button" data-mode="rotate">旋轉</button>
             <button type="button" data-mode="fly">飛行</button>
@@ -1576,6 +1579,139 @@
   }
 
   window.triggerNfc = selectNfcModel;
+
+  // --- Android Web NFC API (NDEFReader) ---
+  const webNfcSupported = typeof window !== 'undefined' && 'NDEFReader' in window;
+  let webNfcAbort = null;
+  let webNfcActive = false;
+
+  function uidCandidatesFromSerial(serial) {
+    const out = [];
+    const add = (v) => {
+      const s = String(v || '').trim();
+      if (s && !out.includes(s)) out.push(s);
+    };
+    const parts = String(serial || '').trim().split(/[^0-9a-fA-F]+/).filter(Boolean);
+    const bytes = parts.map((h) => parseInt(h, 16)).filter((n) => !Number.isNaN(n) && n >= 0 && n <= 255);
+    if (bytes.length >= 4) {
+      const le32 = (((bytes[3] << 24) | (bytes[2] << 16) | (bytes[1] << 8) | bytes[0]) >>> 0);
+      const be32 = (((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0);
+      add(String(le32));
+      add(String(le32).padStart(10, '0'));
+      add(String(be32));
+      add(String(be32).padStart(10, '0'));
+      if (bytes.length > 4) {
+        const o = bytes.length - 4;
+        const tailLe = (((bytes[o + 3] << 24) | (bytes[o + 2] << 16) | (bytes[o + 1] << 8) | bytes[o]) >>> 0);
+        const tailBe = (((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0);
+        add(String(tailLe));
+        add(String(tailBe));
+      }
+      const hexFwd = bytes.map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+      const hexRev = bytes.slice().reverse().map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+      add(hexRev);
+      add(hexFwd);
+    } else if (serial) {
+      add(String(serial).replace(/[^0-9a-zA-Z]/g, ''));
+    }
+    return out;
+  }
+
+  function extractNdefIds(message) {
+    const out = [];
+    if (!message || !message.records) return out;
+    const dec = new TextDecoder();
+    for (const rec of message.records) {
+      try {
+        if (rec.recordType === 'text' && rec.data) {
+          const txt = dec.decode(rec.data).trim();
+          if (txt && !out.includes(txt)) out.push(txt);
+        } else if (rec.recordType === 'url' && rec.data) {
+          const u = dec.decode(rec.data).trim();
+          const m = u.match(/[?&]nfc=([^&#]+)/i);
+          if (m && m[1]) {
+            const val = decodeURIComponent(m[1]).trim();
+            if (val && !out.includes(val)) out.push(val);
+          }
+        }
+      } catch {}
+    }
+    return out;
+  }
+
+  async function handleWebNfcReading(ev) {
+    const candidates = [
+      ...extractNdefIds(ev.message),
+      ...uidCandidatesFromSerial(ev.serialNumber)
+    ];
+    if (!candidates.length) {
+      toast('感應到 NFC 但無法取得編號');
+      return;
+    }
+    if (candidates.includes(currentNfcId) && sceneHasModel() && !loadingModel) return;
+    if (loadingModel) {
+      pendingNfcId = candidates[0];
+      return;
+    }
+    for (const cid of candidates) {
+      const target = await resolveNfcTarget(cid);
+      if (target) {
+        currentNfcId = cid;
+        currentSlot = '';
+        renderSlotHud();
+        toast('NFC ' + cid);
+        await loadDirectTarget(target);
+        return;
+      }
+    }
+    toast('找不到 NFC 模型：' + candidates[0] + '.glb');
+  }
+
+  function syncNfcBtn() {
+    const btn = $('nfcBtn');
+    if (!btn) return;
+    btn.style.display = webNfcSupported ? '' : 'none';
+    btn.classList.toggle('on', webNfcActive);
+    btn.title = webNfcActive ? '關閉手機 NFC 感應' : '開啟手機 NFC 感應';
+  }
+
+  async function toggleWebNfc() {
+    if (!webNfcSupported) {
+      toast('此瀏覽器不支援 Web NFC（請使用 Android Chrome HTTPS）');
+      return;
+    }
+    if (webNfcActive) {
+      try { webNfcAbort?.abort(); } catch {}
+      webNfcAbort = null;
+      webNfcActive = false;
+      syncNfcBtn();
+      toast('已關閉手機 NFC 感應');
+      return;
+    }
+    try {
+      const reader = new NDEFReader();
+      webNfcAbort = new AbortController();
+      await reader.scan({ signal: webNfcAbort.signal });
+      webNfcActive = true;
+      syncNfcBtn();
+      toast('NFC 感應已開啟，請將卡片靠近手機背面');
+      reader.addEventListener('reading', (ev) => {
+        handleWebNfcReading(ev);
+      }, { signal: webNfcAbort.signal });
+      reader.addEventListener('readingerror', () => {
+        toast('NFC 讀取失敗（請確認卡片為 13.56MHz NFC 且支援 NDEF）');
+      }, { signal: webNfcAbort.signal });
+    } catch (err) {
+      webNfcActive = false;
+      webNfcAbort = null;
+      syncNfcBtn();
+      console.error(err);
+      toast('無法開啟 NFC：' + (err?.name === 'NotAllowedError' ? '未授權 NFC 權限' : (err?.message || '請確認手機已開啟 NFC')));
+    }
+  }
+
+  $('nfcBtn')?.addEventListener('click', toggleWebNfc);
+  syncNfcBtn();
 
   async function useUserFiles(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
