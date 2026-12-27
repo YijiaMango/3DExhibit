@@ -1465,7 +1465,13 @@
     return active;
   }
 
-  const SLICE_Z_SHIFT_DUR = 0.20;
+  const SLICE_Z_GLIDE_RATE = 3.2; // 平滑緩動速率（約 0.9s 柔和後退，無瞬間跳位）
+  const SLICE_Z_RAMP_SEC = 0.28;  // 起步緩加速，避免點擊瞬間突兀後跳
+
+  function easeInOutSine(t) {
+    const u = Math.max(0, Math.min(1, t));
+    return -(Math.cos(Math.PI * u) - 1) * 0.5;
+  }
 
   function pickSafeBackwardZOffset(fromRig, toRig, camScale = 1) {
     const dim = Math.max(toRig?.boxSize?.x || 0, toRig?.boxSize?.y || 0, toRig?.boxSize?.z || 0, MODEL_MAX_DIM);
@@ -1505,7 +1511,8 @@
         fromT: 0,
         fromDist: 0,
         fromBaseZ: 0,
-        fromZShift: -0.015,
+        fromZCurrent: 0,
+        fromZTarget: -0.015,
         fromDone: !fromModel,
         fromDisposed: !fromModel,
         toModel: null,
@@ -1562,10 +1569,11 @@
       if (fx.fromRig.isNative) {
         fx.fromRig.group.position.multiplyScalar(effScale);
         fx.fromBaseZ *= effScale;
+        fx.fromZCurrent *= effScale;
       }
     }
     if (fx.fromRig && !fx.fromDone) {
-      fx.fromZShift = pickSafeBackwardZOffset(fx.fromRig, toRig, effScale);
+      fx.fromZTarget = pickSafeBackwardZOffset(fx.fromRig, toRig, effScale);
     }
 
     if (fx.fromDone || fx.fromT >= SLICE_OVERLAP_SEC) {
@@ -1607,7 +1615,7 @@
     if (fx.recovering) {
       fx.recoverT += dt;
       const u = Math.min(1, fx.recoverT / SLICE_RECOVER_DUR);
-      const k = 1 - easeOutCubic(u);
+      const k = 1 - easeInOutSine(u);
       const slices = fx.fromRig.slices;
       for (let i = 0; i < slices.length; i++) {
         applySliceOffset(fx.fromRig, slices[i], slices[i].startOffset * k);
@@ -1623,11 +1631,13 @@
       return;
     }
 
-    // 1. Exiting old model slices (recedes slightly backward along -Z to prevent coplanar Z-fighting)
+    // 1. Exiting old model slices (glides smoothly backward along -Z with zero abrupt snap)
     if (!fx.fromDone && fx.fromRig) {
       fx.fromT += dt;
-      const zEase = easeOutCubic(Math.min(1, fx.fromT / SLICE_Z_SHIFT_DUR));
-      fx.fromRig.group.position.z = fx.fromBaseZ + fx.fromZShift * zEase;
+      const zRamp = Math.min(1, fx.fromT / SLICE_Z_RAMP_SEC);
+      const zAlpha = 1 - Math.exp(-SLICE_Z_GLIDE_RATE * zRamp * dt);
+      fx.fromZCurrent += (fx.fromZTarget - fx.fromZCurrent) * zAlpha;
+      fx.fromRig.group.position.z = fx.fromBaseZ + fx.fromZCurrent;
       const slices = fx.fromRig.slices;
       let allOut = true;
       for (let i = 0; i < slices.length; i++) {
