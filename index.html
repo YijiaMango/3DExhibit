@@ -1164,8 +1164,172 @@
     updateSunForModel(maxDim);
   }
 
+  // --- Subtle 3D Noise Sway for Smallest 30% Chunks ---
+  const WOBBLE_RATIO = 0.30;
+  const WOBBLE_POS_AMP = 0.0085;
+  const WOBBLE_ROT_AMP = 0.009;
+  const WOBBLE_FADE_SEC = 0.9;
+  let wobbleWeight = 0;
+  let wobbleShadowTick = 0;
+  let wobbleSampleCanvas = null;
+  let wobbleSampleCtx = null;
+
+  function smoothNoise(x) {
+    return Math.sin(x) * 0.52 + Math.sin(x * 1.7321 + 1.3) * 0.31 + Math.sin(x * 2.8183 + 2.7) * 0.17;
+  }
+
+  function sampleTextureCoverage(img) {
+    if (!img) return null;
+    try {
+      const S = 32;
+      if (!wobbleSampleCanvas) {
+        wobbleSampleCanvas = document.createElement('canvas');
+        wobbleSampleCanvas.width = S;
+        wobbleSampleCanvas.height = S;
+        wobbleSampleCtx = wobbleSampleCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (!wobbleSampleCtx) return null;
+      wobbleSampleCtx.clearRect(0, 0, S, S);
+      wobbleSampleCtx.drawImage(img, 0, 0, S, S);
+      const data = wobbleSampleCtx.getImageData(0, 0, S, S).data;
+      let count = 0;
+      let sumU = 0;
+      let sumV = 0;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const a = data[(y * S + x) * 4 + 3];
+          if (a > 24) {
+            count++;
+            sumU += (x + 0.5) / S;
+            sumV += (y + 0.5) / S;
+          }
+        }
+      }
+      if (!count) return { ratio: 0, u: 0.5, v: 0.5 };
+      return { ratio: count / (S * S), u: sumU / count, v: sumV / count };
+    } catch {
+      return null;
+    }
+  }
+
+  function buildWobbleRig(model, localBox) {
+    model.updateMatrixWorld(true);
+    const totalSize = localBox.getSize(new THREE.Vector3());
+    const maxDim = Math.max(totalSize.x, totalSize.y, totalSize.z) || 1;
+    const totalDepth = Math.max(totalSize.z, 1e-5);
+    const meshBox = new THREE.Box3();
+    const meshSize = new THREE.Vector3();
+    const meshCenter = new THREE.Vector3();
+    const entries = [];
+
+    model.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.position) return;
+      meshBox.setFromObject(obj);
+      meshBox.getSize(meshSize);
+      meshBox.getCenter(meshCenter);
+      const primary = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      const isFlatAlpha = meshSize.z <= totalDepth * 0.08 && primary && primary.transparent && primary.map && primary.map.image;
+      let measure = 0;
+      let cx = meshCenter.x;
+      let cy = meshCenter.y;
+      if (isFlatAlpha) {
+        const cov = sampleTextureCoverage(primary.map.image);
+        if (cov && cov.ratio > 0) {
+          measure = cov.ratio * Math.max(meshSize.x, 1e-4) * Math.max(meshSize.y, 1e-4);
+          cx = meshBox.min.x + cov.u * meshSize.x;
+          cy = meshBox.max.y - cov.v * meshSize.y;
+        } else {
+          measure = Math.max(meshSize.x, 1e-4) * Math.max(meshSize.y, 1e-4);
+        }
+      } else {
+        measure = Math.max(meshSize.x, 1e-4) * Math.max(meshSize.y, 1e-4) * Math.max(meshSize.z, 1e-4);
+      }
+      if (measure > 1e-8) {
+        entries.push({ obj, measure, cx, cy, cz: meshCenter.z });
+      }
+    });
+
+    if (entries.length < 2) {
+      model.userData.__wobbleRig = null;
+      return null;
+    }
+
+    entries.sort((a, b) => a.measure - b.measure);
+    const pickCount = Math.max(1, Math.round(entries.length * WOBBLE_RATIO));
+    const chosen = entries.slice(0, pickCount);
+    const minM = chosen[0].measure;
+    const maxM = Math.max(chosen[chosen.length - 1].measure, minM + 1e-8);
+
+    const objWorldPos = new THREE.Vector3();
+    const items = chosen.map((e) => {
+      // Smaller chunks get slightly livelier micro-sway; spatially close slices stay smoothly coherent
+      const normSmall = 1 - (e.measure - minM) / (maxM - minM);
+      const ampScale = 0.8 + normSmall * 0.35;
+      const cxNorm = e.cx / maxDim;
+      const cyNorm = e.cy / maxDim;
+      const czNorm = e.cz / maxDim;
+      objWorldPos.setFromMatrixPosition(e.obj.matrixWorld);
+      return {
+        obj: e.obj,
+        origPos: e.obj.position.clone(),
+        origRotZ: e.obj.rotation.z,
+        pivotX: e.cx - objWorldPos.x,
+        pivotY: e.cy - objWorldPos.y,
+        ampScale,
+        phaseX: cxNorm * 2.4 + cyNorm * 1.1 + czNorm * 1.3,
+        phaseY: cyNorm * 2.4 - cxNorm * 0.9 + czNorm * 1.5 + 2.1,
+        phaseR: cxNorm * 1.7 + cyNorm * 1.7 + czNorm * 1.1 + 4.3
+      };
+    });
+
+    const rig = { items, maxDim };
+    model.userData.__wobbleRig = rig;
+    return rig;
+  }
+
+  function resetModelWobble(model) {
+    const rig = model?.userData?.__wobbleRig;
+    if (!rig) return;
+    for (let i = 0; i < rig.items.length; i++) {
+      const it = rig.items[i];
+      it.obj.position.copy(it.origPos);
+      it.obj.rotation.z = it.origRotZ;
+    }
+  }
+
+  function tickWobble(dt, t) {
+    const model = modelRoot.children.find((c) => !c.userData.__isSliceRig && c.visible);
+    const rig = model?.userData?.__wobbleRig;
+    if (!rig || !rig.items.length) return false;
+    if (wobbleWeight < 1) {
+      wobbleWeight = Math.min(1, wobbleWeight + dt / WOBBLE_FADE_SEC);
+    }
+    const w = easeOutCubic(wobbleWeight);
+    const basePos = rig.maxDim * WOBBLE_POS_AMP * w;
+    const baseRot = WOBBLE_ROT_AMP * w;
+    for (let i = 0; i < rig.items.length; i++) {
+      const it = rig.items[i];
+      const ampP = basePos * it.ampScale;
+      const ampR = baseRot * it.ampScale;
+      const nx = smoothNoise(t * 0.68 + it.phaseX) * ampP;
+      const ny = smoothNoise(t * 0.82 + it.phaseY) * ampP * 1.2;
+      const rz = smoothNoise(t * 0.54 + it.phaseR) * ampR;
+      const c = Math.cos(rz);
+      const s = Math.sin(rz);
+      const px = it.pivotX;
+      const py = it.pivotY;
+      const pivDx = px * (1 - c) + py * s;
+      const pivDy = py * (1 - c) - px * s;
+      it.obj.position.set(it.origPos.x + nx + pivDx, it.origPos.y + ny + pivDy, it.origPos.z);
+      it.obj.rotation.z = it.origRotZ + rz;
+    }
+    return true;
+  }
+
   function beginStageTransition(fromModel) {
     console.info('[3DExhibit]', STAGE_BUILD);
+    wobbleWeight = 0;
+    if (fromModel) resetModelWobble(fromModel);
     return new Promise((resolve) => {
       const fx = {
         active: true,
@@ -1252,6 +1416,7 @@
     const done = fx.resolve;
     fx.active = false;
     stageFx = null;
+    wobbleWeight = 0;
     markDirty(true);
     if (done) done();
   }
@@ -1369,6 +1534,7 @@
       const model = gltf.scene;
       prepareModelMeshes(model);
       const centered = centerUnparentedModel(model);
+      buildWobbleRig(model, centered.box);
       const toRig = getOrBuildSliceRig(model);
       let camScale = 1;
       if (!fromModel) {
@@ -2330,11 +2496,13 @@
       camera.lookAt(lookAt);
     }
 
+    let wobbleActive = false;
     if (fxActive) tickStage(dt);
+    else wobbleActive = tickWobble(dt, t);
 
     const rotChanged = Math.abs(modelRoot.rotation.y - prevRotY) > 1e-4 || Math.abs(modelRoot.rotation.x - prevRotX) > 1e-4;
     const camChanged = Math.abs(camera.position.x - prevCamX) > 1e-4 || Math.abs(camera.position.y - prevCamY) > 1e-4 || Math.abs(camera.position.z - prevCamZ) > 1e-4;
-    const moving = fxActive || rotChanged || camChanged || rot.dragging || mode === 'track' || (mode === 'fly' && (keys.size > 0 || fly.vel.lengthSq() > 1e-6));
+    const moving = fxActive || wobbleActive || rotChanged || camChanged || rot.dragging || mode === 'track' || (mode === 'fly' && (keys.size > 0 || fly.vel.lengthSq() > 1e-6));
 
     if (!moving && dirtyFrames <= 0) return;
     if (dirtyFrames > 0) dirtyFrames--;
@@ -2342,6 +2510,10 @@
     if (fxActive || rotChanged || shadowDirty) {
       renderer.shadowMap.needsUpdate = true;
       shadowDirty = false;
+      wobbleShadowTick = 0;
+    } else if (wobbleActive) {
+      wobbleShadowTick = (wobbleShadowTick + 1) % (isMobile ? 4 : 2);
+      renderer.shadowMap.needsUpdate = wobbleShadowTick === 0;
     } else {
       renderer.shadowMap.needsUpdate = false;
     }
