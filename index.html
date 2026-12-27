@@ -199,9 +199,6 @@
           <button type="button" id="uploadBtn" class="slot-key up" aria-label="上傳 3D 模型" title="上傳 3D 模型">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>
           </button>
-          <button type="button" id="nfcBtn" class="slot-key up" style="display:none" aria-label="手機 NFC 感應" title="開啟手機 NFC 感應">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.32a7.43 7.43 0 0 1 0 7.36"/><path d="M9.46 6.21a11.76 11.76 0 0 1 0 11.58"/><path d="M12.91 4.1a15.91 15.91 0 0 1 .01 15.8"/><path d="M16.37 2a20.16 20.16 0 0 1 0 20"/></svg>
-          </button>
           <div id="modeSeg" role="tablist" aria-label="觀看模式">
             <button type="button" data-mode="rotate">旋轉</button>
             <button type="button" data-mode="fly">飛行</button>
@@ -1667,34 +1664,17 @@
     toast('找不到 NFC 模型：' + candidates[0] + '.glb');
   }
 
-  function syncNfcBtn() {
-    const btn = $('nfcBtn');
-    if (!btn) return;
-    btn.style.display = webNfcSupported ? '' : 'none';
-    btn.classList.toggle('on', webNfcActive);
-    btn.title = webNfcActive ? '關閉手機 NFC 感應' : '開啟手機 NFC 感應';
-  }
+  let webNfcStarting = false;
+  let webNfcHinted = false;
 
-  async function toggleWebNfc() {
-    if (!webNfcSupported) {
-      toast('此瀏覽器不支援 Web NFC（請使用 Android Chrome HTTPS）');
-      return;
-    }
-    if (webNfcActive) {
-      try { webNfcAbort?.abort(); } catch {}
-      webNfcAbort = null;
-      webNfcActive = false;
-      syncNfcBtn();
-      toast('已關閉手機 NFC 感應');
-      return;
-    }
+  async function startWebNfc(fromGesture = false) {
+    if (!webNfcSupported || webNfcActive || webNfcStarting) return;
+    webNfcStarting = true;
     try {
       const reader = new NDEFReader();
       webNfcAbort = new AbortController();
       await reader.scan({ signal: webNfcAbort.signal });
       webNfcActive = true;
-      syncNfcBtn();
-      toast('NFC 感應已開啟，請將卡片靠近手機背面');
       reader.addEventListener('reading', (ev) => {
         handleWebNfcReading(ev);
       }, { signal: webNfcAbort.signal });
@@ -1704,14 +1684,40 @@
     } catch (err) {
       webNfcActive = false;
       webNfcAbort = null;
-      syncNfcBtn();
-      console.error(err);
-      toast('無法開啟 NFC：' + (err?.name === 'NotAllowedError' ? '未授權 NFC 權限' : (err?.message || '請確認手機已開啟 NFC')));
+      if (fromGesture && !webNfcHinted) {
+        webNfcHinted = true;
+        toast('請先開啟手機系統 NFC 並允許網站 NFC 權限');
+      }
+    } finally {
+      webNfcStarting = false;
     }
   }
 
-  $('nfcBtn')?.addEventListener('click', toggleWebNfc);
-  syncNfcBtn();
+  if (webNfcSupported) {
+    // 1. If already granted, start immediately on page load without requiring any tap
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'nfc' }).then((st) => {
+        if (st.state === 'granted') startWebNfc(false);
+        st.onchange = () => { if (st.state === 'granted') startWebNfc(false); };
+      }).catch(() => {});
+    }
+    startWebNfc(false);
+    // 2. Otherwise start automatically on the first tap/click anywhere on the page
+    const armGestureStart = () => {
+      if (webNfcActive) return;
+      startWebNfc(true);
+    };
+    ['pointerdown', 'click'].forEach((evName) => {
+      window.addEventListener(evName, armGestureStart, { passive: true });
+    });
+    // 3. Re-try automatically when returning from Android NFC settings
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !webNfcActive) {
+        webNfcHinted = false;
+        startWebNfc(false);
+      }
+    });
+  }
 
   async function useUserFiles(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
