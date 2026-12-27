@@ -1111,6 +1111,116 @@
     return { box, size };
   }
 
+  function deoverlapCoplanarLayers(model, localBox) {
+    // Separate coplanar flat sub-meshes within a single model (e.g. foreground layer 1 & background layer 8 at identical Z)
+    model.updateMatrixWorld(true);
+    const totalSize = localBox.getSize(new THREE.Vector3());
+    const maxDim = Math.max(totalSize.x, totalSize.y, totalSize.z) || MODEL_MAX_DIM;
+    const totalDepth = Math.max(totalSize.z, 1e-5);
+    const unit = maxDim / MODEL_MAX_DIM;
+    const zTol = 0.002 * unit;
+    const flatLimit = Math.max(totalDepth * 0.08, 0.004 * unit);
+
+    const flats = [];
+    const mb = new THREE.Box3();
+    const ms = new THREE.Vector3();
+    const mc = new THREE.Vector3();
+    let orderIdx = 0;
+
+    model.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.position) return;
+      mb.setFromObject(obj);
+      mb.getSize(ms);
+      mb.getCenter(mc);
+      if (ms.z <= flatLimit) {
+        const hasTag = obj.userData && typeof obj.userData.layerIndex === 'number';
+        flats.push({
+          obj,
+          z: mc.z,
+          layerIndex: hasTag ? obj.userData.layerIndex : orderIdx,
+          orderIdx: orderIdx++,
+          minX: mb.min.x, maxX: mb.max.x, minY: mb.min.y, maxY: mb.max.y
+        });
+      }
+    });
+
+    if (flats.length < 2) return;
+
+    const invParent = new THREE.Matrix4();
+    const p0 = new THREE.Vector3();
+    const pz = new THREE.Vector3();
+    const zAxis = new THREE.Vector3();
+    let movedAny = false;
+
+    function shiftObjAlongZ(obj, deltaZ) {
+      zAxis.set(0, 0, 1);
+      if (obj.parent) {
+        obj.parent.updateMatrixWorld(true);
+        invParent.copy(obj.parent.matrixWorld).invert();
+        p0.set(0, 0, 0).applyMatrix4(invParent);
+        pz.set(0, 0, 1).applyMatrix4(invParent);
+        zAxis.subVectors(pz, p0);
+      }
+      obj.position.addScaledVector(zAxis, deltaZ);
+      movedAny = true;
+    }
+
+    // 1. Offset the smallest 30% (wobble) chunks forward (+Z) so they sit cleanly ahead of coplanar background layers
+    const wobbleRig = model.userData.__wobbleRig;
+    const smallOffsetZ = 0.012 * unit;
+    if (wobbleRig && wobbleRig.items.length) {
+      for (let i = 0; i < wobbleRig.items.length; i++) {
+        shiftObjAlongZ(wobbleRig.items[i].obj, smallOffsetZ);
+      }
+      model.updateMatrixWorld(true);
+      for (let i = 0; i < flats.length; i++) {
+        mb.setFromObject(flats[i].obj);
+        mb.getCenter(mc);
+        flats[i].z = mc.z;
+      }
+    }
+
+    // 2. Separate any remaining coplanar flat meshes within the same model by stepping foreground parts forward (+Z)
+    flats.sort((a, b) => a.z - b.z);
+    const clusters = [];
+    for (let i = 0; i < flats.length; i++) {
+      const f = flats[i];
+      const last = clusters[clusters.length - 1];
+      if (last && Math.abs(f.z - last.z) <= zTol) {
+        last.items.push(f);
+      } else {
+        clusters.push({ z: f.z, items: [f] });
+      }
+    }
+
+    for (let c = 0; c < clusters.length; c++) {
+      const items = clusters[c].items;
+      if (items.length < 2) continue;
+
+      // Higher layerIndex (rear background part) stays anchored; lower layerIndex (foreground part) steps forward (+Z)
+      items.sort((a, b) => (b.layerIndex - a.layerIndex) || (b.orderIdx - a.orderIdx));
+
+      const frontGap = c + 1 < clusters.length ? Math.max(clusters[c + 1].z - clusters[c].z, 0.004 * unit) : 0.03 * unit;
+      const step = Math.min(0.006 * unit, (frontGap * 0.42) / Math.max(1, items.length - 1));
+
+      for (let k = 1; k < items.length; k++) {
+        shiftObjAlongZ(items[k].obj, step * k);
+      }
+    }
+
+    if (movedAny) {
+      model.updateMatrixWorld(true);
+      if (wobbleRig && wobbleRig.items.length) {
+        for (let i = 0; i < wobbleRig.items.length; i++) {
+          wobbleRig.items[i].origPos.copy(wobbleRig.items[i].obj.position);
+        }
+      }
+      const updatedBox = new THREE.Box3().setFromObject(model);
+      model.userData.__localBox = updatedBox;
+      localBox.copy(updatedBox);
+    }
+  }
+
   function updateSunForModel(maxDim) {
     const shadowSpan = maxDim * 1.25;
     sun.position.set(maxDim * 0.65, maxDim * 1.05, maxDim * 2.1);
@@ -1607,6 +1717,7 @@
       prepareModelMeshes(model);
       const centered = centerUnparentedModel(model);
       buildWobbleRig(model, centered.box);
+      deoverlapCoplanarLayers(model, centered.box);
       const toRig = getOrBuildSliceRig(model);
       let camScale = 1;
       if (!fromModel) {
