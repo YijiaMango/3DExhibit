@@ -2150,7 +2150,6 @@
   function renderSlotHud() {
     const up = $('uploadBtn');
     if (up) {
-      up.classList.toggle('on', currentSlot === '0');
       up.title = '上傳 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '）';
     }
     const fs = $('fsBtn');
@@ -2167,7 +2166,7 @@
     }
     const hud = $('slotHud');
     hud.innerHTML = '';
-    for (const key of SLOT_KEYS) {
+    for (const key of ['0', ...SLOT_KEYS]) {
       const code = slotCode(key);
       const slot = slotOf(key) || {};
       const btn = document.createElement('button');
@@ -2176,7 +2175,7 @@
         + (key === currentSlot ? ' on' : '')
         + (!slot.file ? ' empty' : '');
       btn.textContent = code;
-      btn.title = slot.name || ('展品 ' + code);
+      btn.title = slot.name || (key === '0' ? '上傳模型槽位 00' : ('展品 ' + code));
       btn.disabled = !slot.file;
       btn.addEventListener('click', () => { selectSlot(key); });
       hud.appendChild(btn);
