@@ -841,6 +841,7 @@
         slices.push({
           group: sliceGroup,
           zIndex: s,
+          zPos: zMin + (s + 0.5) * step,
           dir: -1,
           delay: 0,
           distScale: 1,
@@ -912,6 +913,7 @@
         origVisible: obj.visible,
         slideVec,
         zIndex: idx,
+        zPos: entry.zPos,
         dir: -1,
         delay: 0,
         distScale: 1,
@@ -1353,6 +1355,35 @@
     return active;
   }
 
+  const SLICE_Z_SHIFT_DUR = 0.20;
+
+  function pickSafeBackwardZOffset(fromRig, toRig, camScale = 1) {
+    const dim = Math.max(toRig?.boxSize?.x || 0, toRig?.boxSize?.y || 0, toRig?.boxSize?.z || 0, MODEL_MAX_DIM);
+    const unit = dim / MODEL_MAX_DIM;
+    const candidates = [-0.015, -0.022, -0.030, -0.011, -0.018].map((v) => v * unit);
+    if (!fromRig || !toRig || !fromRig.slices.length || !toRig.slices.length) return candidates[0];
+    const fromZs = fromRig.slices.map((s) => (s.zPos || 0) * camScale);
+    const toZs = toRig.slices.map((s) => s.zPos || 0);
+    let bestDz = candidates[0];
+    let bestGap = -1;
+    for (let c = 0; c < candidates.length; c++) {
+      const dz = candidates[c];
+      let minGap = Infinity;
+      for (let i = 0; i < fromZs.length; i++) {
+        const zf = fromZs[i] + dz;
+        for (let j = 0; j < toZs.length; j++) {
+          const g = Math.abs(zf - toZs[j]);
+          if (g < minGap) minGap = g;
+        }
+      }
+      if (minGap > bestGap + 1e-5) {
+        bestGap = minGap;
+        bestDz = dz;
+      }
+    }
+    return bestDz;
+  }
+
   function beginStageTransition(fromModel) {
     console.info('[3DExhibit]', STAGE_BUILD);
     return new Promise((resolve) => {
@@ -1363,6 +1394,8 @@
         fromRig: null,
         fromT: 0,
         fromDist: 0,
+        fromBaseZ: 0,
+        fromZShift: -0.015,
         fromDone: !fromModel,
         fromDisposed: !fromModel,
         toModel: null,
@@ -1373,6 +1406,7 @@
         toDone: false,
         recovering: false,
         recoverT: 0,
+        recoverStartZ: 0,
         resolve
       };
 
@@ -1383,11 +1417,13 @@
         planSliceChoreography(rig, SLICE_OUT_STAGGER, fx.depthOrder);
         if (!rig.isNative) {
           rig.group.scale.set(1, 1, 1);
+          rig.group.position.z = 0;
           fromModel.visible = false;
           if (rig.group.parent !== modelRoot) modelRoot.add(rig.group);
         } else {
           fromModel.visible = true;
         }
+        fx.fromBaseZ = rig.group.position.z;
         parkRigAt(rig, 0, fx.fromDist);
       }
 
@@ -1410,9 +1446,16 @@
     if (!toRig.isNative && toRig.group.parent !== modelRoot) modelRoot.add(toRig.group);
 
     // Keep exiting rig visually identical in screen space when camera scales to new model
-    if (fx.fromRig && !fx.fromDone && camScale && Math.abs(camScale - 1) > 1e-4) {
-      fx.fromRig.group.scale.multiplyScalar(camScale);
-      if (fx.fromRig.isNative) fx.fromRig.group.position.multiplyScalar(camScale);
+    const effScale = (camScale && Math.abs(camScale - 1) > 1e-4) ? camScale : 1;
+    if (fx.fromRig && !fx.fromDone && effScale !== 1) {
+      fx.fromRig.group.scale.multiplyScalar(effScale);
+      if (fx.fromRig.isNative) {
+        fx.fromRig.group.position.multiplyScalar(effScale);
+        fx.fromBaseZ *= effScale;
+      }
+    }
+    if (fx.fromRig && !fx.fromDone) {
+      fx.fromZShift = pickSafeBackwardZOffset(fx.fromRig, toRig, effScale);
     }
 
     if (fx.fromDone || fx.fromT >= SLICE_OVERLAP_SEC) {
@@ -1427,6 +1470,7 @@
     const fx = stageFx;
     fx.recovering = true;
     fx.recoverT = 0;
+    fx.recoverStartZ = fx.fromRig.group.position.z;
     fx.fromDone = false;
     fx.fromRig.group.visible = true;
     fx.fromRig.slices.forEach((s) => {
@@ -1458,7 +1502,9 @@
       for (let i = 0; i < slices.length; i++) {
         applySliceOffset(fx.fromRig, slices[i], slices[i].startOffset * k);
       }
+      fx.fromRig.group.position.z = fx.fromBaseZ + (fx.recoverStartZ - fx.fromBaseZ) * k;
       if (u >= 1) {
+        fx.fromRig.group.position.z = fx.fromBaseZ;
         resetRigSlices(fx.fromRig);
         if (!fx.fromRig.isNative && fx.fromRig.group.parent) fx.fromRig.group.parent.remove(fx.fromRig.group);
         if (fx.fromModel) fx.fromModel.visible = true;
@@ -1467,9 +1513,11 @@
       return;
     }
 
-    // 1. Exiting old model slices
+    // 1. Exiting old model slices (recedes slightly backward along -Z to prevent coplanar Z-fighting)
     if (!fx.fromDone && fx.fromRig) {
       fx.fromT += dt;
+      const zEase = easeOutCubic(Math.min(1, fx.fromT / SLICE_Z_SHIFT_DUR));
+      fx.fromRig.group.position.z = fx.fromBaseZ + fx.fromZShift * zEase;
       const slices = fx.fromRig.slices;
       let allOut = true;
       for (let i = 0; i < slices.length; i++) {
