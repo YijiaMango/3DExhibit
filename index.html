@@ -234,12 +234,7 @@
 
   const $ = (id) => document.getElementById(id);
   const toastEl = $('toast');
-  function toast(msg) {
-    toastEl.textContent = msg;
-    toastEl.style.opacity = '1';
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => { toastEl.style.opacity = '0'; }, 2200);
-  }
+  function toast() {}
 
   let libBase = DEFAULT_LIB;
   let manifest = null;
@@ -1558,20 +1553,10 @@
       return;
     }
     const target = await resolveNfcTarget(id);
-    if (!target) {
-      if (location.protocol === 'file:') {
-        toast('file:// 無法直接讀本機 GLB/：請把 GLB 資料夾拖進畫面，或用本機網址開啟');
-      } else if (libBase && /^https?:/i.test(libBase)) {
-        toast('遠端庫找不到 ' + id + '.glb（請改用本機網址或拖入 GLB 資料夾）');
-      } else {
-        toast('找不到 NFC 模型：' + id + '.glb');
-      }
-      return;
-    }
+    if (!target) return;
     currentNfcId = id;
     currentSlot = '';
     renderSlotHud();
-    toast('NFC ' + id);
     await loadDirectTarget(target);
   }
 
@@ -1641,10 +1626,7 @@
       ...extractNdefIds(ev.message),
       ...uidCandidatesFromSerial(ev.serialNumber)
     ];
-    if (!candidates.length) {
-      toast('感應到 NFC 但無法取得編號');
-      return;
-    }
+    if (!candidates.length) return;
     if (candidates.includes(currentNfcId) && sceneHasModel() && !loadingModel) return;
     if (loadingModel) {
       pendingNfcId = candidates[0];
@@ -1656,18 +1638,15 @@
         currentNfcId = cid;
         currentSlot = '';
         renderSlotHud();
-        toast('NFC ' + cid);
         await loadDirectTarget(target);
         return;
       }
     }
-    toast('找不到 NFC 模型：' + candidates[0] + '.glb');
   }
 
   let webNfcStarting = false;
-  let webNfcHinted = false;
 
-  async function startWebNfc(fromGesture = false) {
+  async function startWebNfc() {
     if (!webNfcSupported || webNfcActive || webNfcStarting) return;
     webNfcStarting = true;
     try {
@@ -1678,16 +1657,9 @@
       reader.addEventListener('reading', (ev) => {
         handleWebNfcReading(ev);
       }, { signal: webNfcAbort.signal });
-      reader.addEventListener('readingerror', () => {
-        toast('NFC 讀取失敗（請確認卡片為 13.56MHz NFC 且支援 NDEF）');
-      }, { signal: webNfcAbort.signal });
-    } catch (err) {
+    } catch {
       webNfcActive = false;
       webNfcAbort = null;
-      if (fromGesture && !webNfcHinted) {
-        webNfcHinted = true;
-        toast('請先開啟手機系統 NFC 並允許網站 NFC 權限');
-      }
     } finally {
       webNfcStarting = false;
     }
@@ -1697,15 +1669,15 @@
     // 1. If already granted, start immediately on page load without requiring any tap
     if (navigator.permissions?.query) {
       navigator.permissions.query({ name: 'nfc' }).then((st) => {
-        if (st.state === 'granted') startWebNfc(false);
-        st.onchange = () => { if (st.state === 'granted') startWebNfc(false); };
+        if (st.state === 'granted') startWebNfc();
+        st.onchange = () => { if (st.state === 'granted') startWebNfc(); };
       }).catch(() => {});
     }
-    startWebNfc(false);
+    startWebNfc();
     // 2. Otherwise start automatically on the first tap/click anywhere on the page
     const armGestureStart = () => {
       if (webNfcActive) return;
-      startWebNfc(true);
+      startWebNfc();
     };
     ['pointerdown', 'click'].forEach((evName) => {
       window.addEventListener(evName, armGestureStart, { passive: true });
@@ -1713,8 +1685,7 @@
     // 3. Re-try automatically when returning from Android NFC settings
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && !webNfcActive) {
-        webNfcHinted = false;
-        startWebNfc(false);
+        startWebNfc();
       }
     });
   }
