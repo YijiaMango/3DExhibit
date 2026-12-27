@@ -1,0 +1,1768 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#12100e" />
+  <title>Yijia Mango 3DExhibit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            body: ['"IBM Plex Sans"', 'Noto Sans TC', 'sans-serif'],
+            mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace']
+          },
+          colors: {
+            stage: {
+              950: '#12100e', 900: '#1a1714', 850: '#221e19',
+              800: '#2c2620', 700: '#3d342b', 600: '#524636',
+              500: '#8a7a66', 400: '#a89880', 300: '#c4b49a'
+            },
+            paper: '#efe7d6',
+            ink: '#e8dfcf',
+            spot: '#d4a14a'
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      color-scheme: dark;
+      font-family: 'IBM Plex Sans', 'Noto Sans TC', sans-serif;
+      background: #12100e;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #viewport {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+    }
+    #viewport canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+    body.fs > header, body.fs #toast { display: none; }
+    body.fs #viewport { cursor: none; }
+    #modeSeg {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.12rem;
+      gap: 0.12rem;
+      border-radius: 9999px;
+      background: rgba(18, 16, 14, 0.55);
+      border: 1px solid rgba(61, 52, 43, 0.85);
+    }
+    #modeSeg button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 1.4rem;
+      line-height: 1;
+      padding: 0 0.6rem;
+      border-radius: 9999px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: #a89880;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    #modeSeg button.on {
+      background: #e8c078;
+      color: #12100e;
+    }
+    #viewport.grab { cursor: grab; touch-action: none; }
+    #viewport.grab:active { cursor: grabbing; }
+    #viewport.empty,
+    #viewport.empty.grab,
+    #viewport.empty.grab:active { cursor: pointer; }
+    #emptyHint {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      display: none;
+      place-items: center;
+      pointer-events: none;
+      text-align: center;
+      color: #8a7a66;
+      font-size: 0.78rem;
+      padding: 1.25rem;
+    }
+    #emptyHint.show { display: grid; }
+    #emptyHint b {
+      display: block;
+      color: #d4a14a;
+      font-size: 0.92rem;
+      margin-bottom: 0.28rem;
+    }
+    #loading {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      background: rgba(18, 16, 14, 0.55);
+      color: #a89880;
+      font-size: 0.8rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    #loading.show { opacity: 1; }
+    #slotHud {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      padding: 0.2rem 0.35rem;
+      border-radius: 9999px;
+      background: rgba(18, 16, 14, 0.55);
+      border: 1px solid rgba(61, 52, 43, 0.85);
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+    .slot-key {
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 9999px;
+      border: 1px solid rgba(61, 52, 43, 0.95);
+      background: rgba(26, 23, 20, 0.9);
+      color: #a89880;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 0.68rem;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .slot-key.on {
+      border-color: #d4a14a;
+      color: #efe7d6;
+      background: rgba(212, 161, 74, 0.18);
+    }
+    .slot-key.empty { opacity: 0.35; cursor: default; }
+    .slot-key.up { color: #d4a14a; }
+    @media (max-width: 400px) {
+      #slotHud { gap: 0.2rem; }
+      .slot-key { width: 1.5rem; height: 1.5rem; font-size: 0.62rem; }
+    }
+    #viewport.drop { outline: 2px dashed #d4a14a; outline-offset: -8px; }
+    #webcam { display: none; }
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(7.5rem + var(--sab));
+      transform: translateX(-50%);
+      z-index: 80;
+      pointer-events: none;
+      padding: 0.45rem 0.75rem;
+      border-radius: 0.75rem;
+      border: 1px solid rgba(61, 52, 43, 0.95);
+      background: rgba(26, 23, 20, 0.95);
+      color: #e8dfcf;
+      font-size: 0.7rem;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+</head>
+<body class="text-ink antialiased flex flex-col h-[100dvh]">
+  <header class="shrink-0 z-40 border-b border-stage-700/70 bg-stage-950/85 backdrop-blur-md" style="padding-top: var(--sat); padding-left: var(--sal); padding-right: var(--sar);">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
+      <div class="min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <div class="min-w-0 truncate font-bold tracking-wider text-base sm:text-xl whitespace-nowrap"><span class="text-white hidden min-[640px]:inline">Yijia Mango </span><span class="text-spot">3DExhibit</span></div>
+        <div id="modeSeg" role="tablist" aria-label="觀看模式">
+          <button type="button" data-mode="rotate">旋轉</button>
+          <button type="button" data-mode="fly">飛行</button>
+          <button type="button" data-mode="track">追蹤</button>
+        </div>
+        <div class="justify-self-end font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261214</div>
+      </div>
+      <div id="slotHud" aria-label="展品槽位"></div>
+    </div>
+  </header>
+
+  <main class="relative flex-1 min-h-0 overflow-hidden">
+    <div id="viewport"></div>
+    <div id="emptyHint" aria-hidden="true"><div><b>點擊或拖放上傳模型</b>GLB／GLTF／OBJ／FBX／STL／PLY／3MF／DAE</div></div>
+    <div id="loading" aria-hidden="true"></div>
+    <video id="webcam" playsinline muted></video>
+    <input type="file" id="glbInput" accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.3mf,.dae" hidden />
+  </main>
+  <div id="toast"></div>
+
+  <script>
+(() => {
+  const DEFAULT_LIB = (() => {
+    const q = new URLSearchParams(location.search).get('lib');
+    if (q) return q.replace(/\/?$/, '/');
+    // 獨立庫（GitHub Pages / jsDelivr）；本機相對路徑優先於遠端
+    return '';
+  })();
+  const REMOTE_LIB = 'https://cdn.jsdelivr.net/gh/YijiaMango/3DExhibit@main/';
+  const HDR_LOCAL = 'assets/courtyard_1k.hdr';
+
+  const $ = (id) => document.getElementById(id);
+  const toastEl = $('toast');
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.style.opacity = '1';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { toastEl.style.opacity = '0'; }, 2200);
+  }
+
+  let libBase = DEFAULT_LIB;
+  let manifest = null;
+  let currentSlot = '1';
+  let loadingModel = false;
+  const SLICE_COUNT = 18;
+  const SLICE_IN_STAGGER = 0.62;
+  const SLICE_IN_DUR = 0.78;
+  const SLICE_OUT_STAGGER = 0.40;
+  const SLICE_OUT_DUR = 0.55;
+  const SLICE_OVERLAP_SEC = 0.56;
+  const SLICE_RECOVER_DUR = 0.65;
+  const STAGE_BUILD = 'stage-slices-261227';
+  let stageFx = null;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000000);
+  const lookAt = new THREE.Vector3(0, 0, 0);
+  let initialCamZ = 2.35;
+  let framedHeight = 1;
+
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 80);
+  camera.position.set(0, 0, initialCamZ);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.physicallyCorrectLights = true;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  $('viewport').appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xf2efe4, 0x3d4a38, 0.35));
+  const sun = new THREE.DirectionalLight(0xfff3d8, 1.55);
+  sun.position.set(3.5, 6.5, 2.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.00015;
+  sun.shadow.normalBias = 0.025;
+  sun.shadow.radius = 3;
+  scene.add(sun);
+  scene.add(sun.target);
+  const bounce = new THREE.DirectionalLight(0xc9d7c2, 0.22);
+  bounce.position.set(-3, 1.5, -2);
+  scene.add(bounce);
+
+  const modelRoot = new THREE.Group();
+  scene.add(modelRoot);
+
+  let targetX = 0, targetY = 0, targetZ = initialCamZ;
+  const clock = new THREE.Clock();
+  const videoElement = $('webcam');
+
+  const YAW_MAX = 0.88;
+  const PITCH_MAX = 0.58;
+  const ZOOM_RANGE = 0.4;
+  const CAM_LERP = 0.22;
+  const MODEL_YAW = 0.58;
+  const FACE_GAIN = 11;
+  const STRENGTH = 0.2;
+  const REST_CALIB_FRAMES = 20;
+  const FILTER_HZ = 4.2;
+  const FILTER_DEADZONE = 0.025;
+  const faceRaw = { yaw: 0, pitch: 0, zoom: 0 };
+  const faceFilt = { yaw: 0, pitch: 0, zoom: 0 };
+  const faceSig = { yaw: 0, pitch: 0, zoom: 0, conf: 0 };
+  let orbitYaw = 0, orbitPitch = 0, orbitZoom = 0;
+  let faceRest = null;
+  let restCalibLeft = REST_CALIB_FRAMES;
+
+  function filterAxis(prev, next, alpha, dead) {
+    const delta = next - prev;
+    if (Math.abs(delta) < dead) return prev;
+    return prev + delta * alpha;
+  }
+
+  function updateTrackingFilter(dt) {
+    const alpha = 1 - Math.exp(-FILTER_HZ * Math.max(dt, 0.001));
+    // 有臉才更新；丟失時凍結最後姿勢，不拉回正面
+    if (faceSig.conf > 0.12) {
+      faceFilt.yaw = filterAxis(faceFilt.yaw, faceRaw.yaw, alpha, FILTER_DEADZONE);
+      faceFilt.pitch = filterAxis(faceFilt.pitch, faceRaw.pitch, alpha, FILTER_DEADZONE);
+      faceFilt.zoom = filterAxis(faceFilt.zoom, faceRaw.zoom, alpha, FILTER_DEADZONE * 0.8);
+    }
+    faceSig.yaw = faceFilt.yaw;
+    faceSig.pitch = faceFilt.pitch;
+    faceSig.zoom = faceFilt.zoom;
+    applyFaceCamera();
+  }
+
+  function applyFaceCamera() {
+    const yaw = faceSig.yaw * STRENGTH;
+    const pitch = faceSig.pitch * STRENGTH;
+    const zoom = faceSig.zoom * STRENGTH;
+    orbitYaw = THREE.MathUtils.clamp(yaw, -1.6, 1.6);
+    orbitPitch = THREE.MathUtils.clamp(pitch, -1.45, 1.45);
+    orbitZoom = THREE.MathUtils.clamp(zoom, -1, 1);
+    const yawRad = orbitYaw * YAW_MAX;
+    const pitchRad = orbitPitch * PITCH_MAX;
+    const radius = initialCamZ * (1 - orbitZoom * ZOOM_RANGE);
+    targetX = Math.sin(yawRad) * Math.cos(pitchRad) * radius;
+    targetY = Math.sin(pitchRad) * radius;
+    targetZ = Math.cos(yawRad) * Math.cos(pitchRad) * radius;
+  }
+
+  function landmarkBounds(landmarks, pad = 0.08) {
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (let i = 0; i < landmarks.length; i++) {
+      const p = landmarks[i];
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return {
+      minX: Math.max(0, minX - pad),
+      minY: Math.max(0, minY - pad),
+      maxX: Math.min(1, maxX + pad),
+      maxY: Math.min(1, maxY + pad)
+    };
+  }
+
+  function resolveUrl(rel) {
+    if (!rel) return '';
+    if (/^(https?:|blob:)/i.test(rel)) return rel;
+    const base = libBase || '';
+    return base + rel.replace(/^\.\//, '');
+  }
+
+  function loadGltf(url) {
+    return new Promise((resolve, reject) => {
+      new THREE.GLTFLoader().load(
+        url,
+        resolve,
+        undefined,
+        reject
+      );
+    });
+  }
+
+  const THREE_EX = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
+  const MODEL_EXTS = ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', '3mf', 'dae'];
+  const EXTRA_LOADERS = {
+    obj: { cls: 'OBJLoader', deps: ['loaders/OBJLoader.js'] },
+    fbx: { cls: 'FBXLoader', deps: ['libs/fflate.min.js', 'loaders/FBXLoader.js'] },
+    stl: { cls: 'STLLoader', deps: ['loaders/STLLoader.js'] },
+    ply: { cls: 'PLYLoader', deps: ['loaders/PLYLoader.js'] },
+    '3mf': { cls: 'ThreeMFLoader', deps: ['libs/fflate.min.js', 'loaders/3MFLoader.js'] },
+    dae: { cls: 'ColladaLoader', deps: ['loaders/TGALoader.js', 'loaders/ColladaLoader.js'] }
+  };
+  const scriptCache = {};
+  const loadScript = (src) => (scriptCache[src] ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => { delete scriptCache[src]; reject(new Error('載入器下載失敗')); };
+    document.head.appendChild(s);
+  }));
+  const extOf = (name) => (String(name).match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+
+  async function loadModel(url, ext) {
+    ext = ext || extOf(url) || 'glb';
+    if (ext === 'glb' || ext === 'gltf') return loadGltf(url);
+    const def = EXTRA_LOADERS[ext];
+    if (!def) throw new Error('不支援的格式：' + ext);
+    for (const d of def.deps) await loadScript(THREE_EX + d);
+    const res = await new Promise((resolve, reject) => new THREE[def.cls]().load(url, resolve, undefined, reject));
+    if (res?.isBufferGeometry) {
+      if (!res.attributes.normal) res.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ color: 0xbdb5a8, roughness: 0.55, metalness: 0.05, vertexColors: !!res.attributes.color });
+      const mesh = new THREE.Mesh(res, mat);
+      if (ext === 'stl') mesh.rotation.x = -Math.PI / 2;
+      const g = new THREE.Group();
+      g.add(mesh);
+      return { scene: g };
+    }
+    return { scene: res.scene || res };
+  }
+
+  function loadEnv() {
+    const url = resolveUrl(HDR_LOCAL);
+    return new Promise((resolve) => {
+      new THREE.RGBELoader().load(
+        url,
+        (texture) => {
+          texture.mapping = THREE.EquirectangularReflectionMapping;
+          const pmrem = new THREE.PMREMGenerator(renderer);
+          pmrem.compileEquirectangularShader();
+          scene.environment = pmrem.fromEquirectangular(texture).texture;
+          scene.background = new THREE.Color(0x000000);
+          texture.dispose();
+          pmrem.dispose();
+          resolve();
+        },
+        undefined,
+        () => resolve()
+      );
+    });
+  }
+
+  function applyVerticalCoverFraming() {
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const cover = 0.92;
+    initialCamZ = Math.max((framedHeight * 0.5) / Math.tan(vFov * 0.5) * cover, 0.01);
+  }
+
+  function disposeSliceRig(rig) {
+    if (!rig || rig.isNative) return;
+    if (rig.group && rig.group.parent) rig.group.parent.remove(rig.group);
+    if (rig.group) {
+      rig.group.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+    }
+    if (rig.materials) {
+      rig.materials.forEach((m) => { if (m) m.dispose(); });
+    }
+  }
+
+  function disposeObject3D(root) {
+    if (!root) return;
+    if (root.userData && root.userData.__sliceRig) {
+      disposeSliceRig(root.userData.__sliceRig);
+      delete root.userData.__sliceRig;
+    }
+    if (root.parent) root.parent.remove(root);
+    const texMaps = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap'];
+    root.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (!m) return;
+          texMaps.forEach((k) => { if (m[k]) m[k].dispose(); });
+          m.dispose();
+        });
+      }
+    });
+  }
+
+  function clearModel() {
+    while (modelRoot.children.length) {
+      const c = modelRoot.children.pop();
+      if (c.userData && c.userData.__isSliceRig) {
+        if (c.parent) c.parent.remove(c);
+      } else {
+        disposeObject3D(c);
+      }
+    }
+  }
+
+  function easeOutQuart(t) {
+    const u = 1 - Math.max(0, Math.min(1, t));
+    return 1 - u * u * u * u;
+  }
+
+  function easeInCubic(t) {
+    const u = Math.max(0, Math.min(1, t));
+    return u * u * u;
+  }
+
+  // --- 3D Parallel Z-Slice Stage-Flat Engine (exact plane clipping) ---
+  function lerpSliceVert(a, b, t, planeZ, hasUv, hasUv2, hasCol, hasTan) {
+    const out = {
+      px: a.px + (b.px - a.px) * t,
+      py: a.py + (b.py - a.py) * t,
+      pz: planeZ,
+      nx: a.nx + (b.nx - a.nx) * t,
+      ny: a.ny + (b.ny - a.ny) * t,
+      nz: a.nz + (b.nz - a.nz) * t
+    };
+    const nl = Math.hypot(out.nx, out.ny, out.nz);
+    if (nl > 1e-8) { out.nx /= nl; out.ny /= nl; out.nz /= nl; }
+    if (hasUv) {
+      out.u = a.u + (b.u - a.u) * t;
+      out.v = a.v + (b.v - a.v) * t;
+    }
+    if (hasUv2) {
+      out.u2 = a.u2 + (b.u2 - a.u2) * t;
+      out.v2 = a.v2 + (b.v2 - a.v2) * t;
+    }
+    if (hasCol) {
+      out.cr = a.cr + (b.cr - a.cr) * t;
+      out.cg = a.cg + (b.cg - a.cg) * t;
+      out.cb = a.cb + (b.cb - a.cb) * t;
+      if (a.ca !== undefined) out.ca = a.ca + (b.ca - a.ca) * t;
+    }
+    if (hasTan) {
+      out.tx = a.tx + (b.tx - a.tx) * t;
+      out.ty = a.ty + (b.ty - a.ty) * t;
+      out.tz = a.tz + (b.tz - a.tz) * t;
+      const tl = Math.hypot(out.tx, out.ty, out.tz);
+      if (tl > 1e-8) { out.tx /= tl; out.ty /= tl; out.tz /= tl; }
+      out.tw = a.tw;
+    }
+    return out;
+  }
+
+  function clipPolyByZ(poly, planeZ, keepGreater, hasUv, hasUv2, hasCol, hasTan) {
+    const n = poly.length;
+    if (n < 3) return [];
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      const aIn = keepGreater ? a.pz >= planeZ : a.pz <= planeZ;
+      const bIn = keepGreater ? b.pz >= planeZ : b.pz <= planeZ;
+      if (aIn && bIn) {
+        out.push(b);
+      } else if (aIn && !bIn) {
+        const dz = b.pz - a.pz;
+        const t = Math.abs(dz) > 1e-12 ? THREE.MathUtils.clamp((planeZ - a.pz) / dz, 0, 1) : 0;
+        out.push(lerpSliceVert(a, b, t, planeZ, hasUv, hasUv2, hasCol, hasTan));
+      } else if (!aIn && bIn) {
+        const dz = b.pz - a.pz;
+        const t = Math.abs(dz) > 1e-12 ? THREE.MathUtils.clamp((planeZ - a.pz) / dz, 0, 1) : 0;
+        out.push(lerpSliceVert(a, b, t, planeZ, hasUv, hasUv2, hasCol, hasTan));
+        out.push(b);
+      }
+    }
+    return out;
+  }
+
+  function pushVertToBucket(b, v) {
+    b.pos.push(v.px, v.py, v.pz);
+    b.norm.push(v.nx, v.ny, v.nz);
+    if (b.uv) b.uv.push(v.u, v.v);
+    if (b.uv2) b.uv2.push(v.u2, v.v2);
+    if (b.col) {
+      if (b.colSize === 4) b.col.push(v.cr, v.cg, v.cb, v.ca);
+      else b.col.push(v.cr, v.cg, v.cb);
+    }
+    if (b.tan) b.tan.push(v.tx, v.ty, v.tz, v.tw);
+  }
+
+  function buildSliceRig(model, localBox, sliceCount = SLICE_COUNT) {
+    // Assumes model is centered at origin in its own local space (unparented or identity parent)
+    model.updateMatrixWorld(true);
+    const invModel = new THREE.Matrix4();
+    if (model.parent) {
+      model.parent.updateMatrixWorld(true);
+      invModel.copy(model.parent.matrixWorld).invert();
+    }
+    const size = localBox.getSize(new THREE.Vector3());
+    const zMin = localBox.min.z;
+    const zMax = localBox.max.z;
+    const depth = zMax - zMin;
+    const count = depth < 1e-5 ? 1 : Math.max(1, sliceCount);
+    const step = depth / count;
+    const eps = step * 1e-5;
+
+    const matCloneMap = new Map();
+    const matIds = new Map();
+    let nextMatId = 1;
+    function getMatEntry(origMat) {
+      let id = matIds.get(origMat);
+      if (!id) {
+        id = nextMatId++;
+        matIds.set(origMat, id);
+        const cloned = origMat.clone();
+        cloned.side = THREE.DoubleSide;
+        matCloneMap.set(origMat, cloned);
+      }
+      return { id, mat: matCloneMap.get(origMat) };
+    }
+
+    const sliceBuckets = Array.from({ length: count }, () => new Map());
+    function getBucket(sliceIdx, matEntry, hasUv, hasUv2, colSize, hasTan) {
+      const key = `${matEntry.id}|${hasUv ? 1 : 0}|${hasUv2 ? 1 : 0}|${colSize}|${hasTan ? 1 : 0}`;
+      const map = sliceBuckets[sliceIdx];
+      let b = map.get(key);
+      if (!b) {
+        b = {
+          mat: matEntry.mat,
+          pos: [],
+          norm: [],
+          uv: hasUv ? [] : null,
+          uv2: hasUv2 ? [] : null,
+          col: colSize ? [] : null,
+          colSize,
+          tan: hasTan ? [] : null
+        };
+        map.set(key, b);
+      }
+      return b;
+    }
+
+    const meshToRoot = new THREE.Matrix4();
+    const normalMat = new THREE.Matrix3();
+    const tmpP = new THREE.Vector3();
+    const tmpN = new THREE.Vector3();
+    const tmpT = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const faceN = new THREE.Vector3();
+
+    model.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.position) return;
+      const geom = obj.geometry;
+      const posAttr = geom.attributes.position;
+      const normAttr = geom.attributes.normal || null;
+      const uvAttr = geom.attributes.uv || null;
+      const uv2Attr = geom.attributes.uv2 || null;
+      const colAttr = geom.attributes.color || null;
+      const tanAttr = geom.attributes.tangent || null;
+      const hasUv = !!uvAttr;
+      const hasUv2 = !!uv2Attr;
+      const colSize = colAttr ? colAttr.itemSize : 0;
+      const hasCol = colSize > 0;
+      const hasTan = !!tanAttr;
+
+      meshToRoot.multiplyMatrices(invModel, obj.matrixWorld);
+      normalMat.getNormalMatrix(meshToRoot);
+      const flipWinding = meshToRoot.determinant() < 0;
+
+      const index = geom.index;
+      const totalVerts = index ? index.count : posAttr.count;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const groups = (Array.isArray(obj.material) && geom.groups && geom.groups.length)
+        ? geom.groups
+        : [{ start: 0, count: totalVerts, materialIndex: 0 }];
+
+      function readVert(vi) {
+        tmpP.set(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi)).applyMatrix4(meshToRoot);
+        const v = { px: tmpP.x, py: tmpP.y, pz: tmpP.z, nx: 0, ny: 1, nz: 0 };
+        if (normAttr) {
+          tmpN.set(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi)).applyMatrix3(normalMat).normalize();
+          v.nx = tmpN.x; v.ny = tmpN.y; v.nz = tmpN.z;
+        }
+        if (hasUv) { v.u = uvAttr.getX(vi); v.v = uvAttr.getY(vi); }
+        if (hasUv2) { v.u2 = uv2Attr.getX(vi); v.v2 = uv2Attr.getY(vi); }
+        if (hasCol) {
+          v.cr = colAttr.getX(vi); v.cg = colAttr.getY(vi); v.cb = colAttr.getZ(vi);
+          if (colSize === 4) v.ca = colAttr.getW(vi);
+        }
+        if (hasTan) {
+          tmpT.set(tanAttr.getX(vi), tanAttr.getY(vi), tanAttr.getZ(vi)).transformDirection(meshToRoot);
+          v.tx = tmpT.x; v.ty = tmpT.y; v.tz = tmpT.z; v.tw = tanAttr.getW(vi);
+        }
+        return v;
+      }
+
+      for (let g = 0; g < groups.length; g++) {
+        const grp = groups[g];
+        const origMat = mats[grp.materialIndex] || mats[0];
+        if (!origMat) continue;
+        const matEntry = getMatEntry(origMat);
+        const start = grp.start;
+        const end = Math.min(start + grp.count, totalVerts);
+
+        for (let k = start; k + 2 < end; k += 3) {
+          const i0 = index ? index.getX(k) : k;
+          let i1 = index ? index.getX(k + 1) : k + 1;
+          let i2 = index ? index.getX(k + 2) : k + 2;
+          if (flipWinding) { const tmp = i1; i1 = i2; i2 = tmp; }
+
+          const v0 = readVert(i0);
+          const v1 = readVert(i1);
+          const v2 = readVert(i2);
+
+          if (!normAttr) {
+            e1.set(v1.px - v0.px, v1.py - v0.py, v1.pz - v0.pz);
+            e2.set(v2.px - v0.px, v2.py - v0.py, v2.pz - v0.pz);
+            faceN.crossVectors(e1, e2).normalize();
+            v0.nx = v1.nx = v2.nx = faceN.x;
+            v0.ny = v1.ny = v2.ny = faceN.y;
+            v0.nz = v1.nz = v2.nz = faceN.z;
+          }
+
+          if (count === 1) {
+            const b = getBucket(0, matEntry, hasUv, hasUv2, colSize, hasTan);
+            pushVertToBucket(b, v0);
+            pushVertToBucket(b, v1);
+            pushVertToBucket(b, v2);
+            continue;
+          }
+
+          const triMinZ = Math.min(v0.pz, v1.pz, v2.pz);
+          const triMaxZ = Math.max(v0.pz, v1.pz, v2.pz);
+          const s0 = THREE.MathUtils.clamp(Math.floor((triMinZ - zMin) / step), 0, count - 1);
+          const s1 = THREE.MathUtils.clamp(Math.floor((triMaxZ - zMin - eps) / step), s0, count - 1);
+
+          if (s0 === s1) {
+            const b = getBucket(s0, matEntry, hasUv, hasUv2, colSize, hasTan);
+            pushVertToBucket(b, v0);
+            pushVertToBucket(b, v1);
+            pushVertToBucket(b, v2);
+            continue;
+          }
+
+          const basePoly = [v0, v1, v2];
+          for (let s = s0; s <= s1; s++) {
+            const planeLo = zMin + s * step;
+            const planeHi = (s === count - 1) ? zMax + eps : zMin + (s + 1) * step;
+            let poly = basePoly;
+            if (triMinZ < planeLo) poly = clipPolyByZ(poly, planeLo, true, hasUv, hasUv2, hasCol, hasTan);
+            if (poly.length < 3) continue;
+            if (triMaxZ > planeHi) poly = clipPolyByZ(poly, planeHi, false, hasUv, hasUv2, hasCol, hasTan);
+            if (poly.length < 3) continue;
+
+            const b = getBucket(s, matEntry, hasUv, hasUv2, colSize, hasTan);
+            const p0 = poly[0];
+            for (let m = 1; m + 1 < poly.length; m++) {
+              const p1 = poly[m];
+              const p2 = poly[m + 1];
+              const ax = p1.px - p0.px, ay = p1.py - p0.py, az = p1.pz - p0.pz;
+              const bx = p2.px - p0.px, by = p2.py - p0.py, bz = p2.pz - p0.pz;
+              const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+              if (cx * cx + cy * cy + cz * cz < 1e-18) continue;
+              pushVertToBucket(b, p0);
+              pushVertToBucket(b, p1);
+              pushVertToBucket(b, p2);
+            }
+          }
+        }
+      }
+    });
+
+    const rigGroup = new THREE.Group();
+    rigGroup.userData.__isSliceRig = true;
+    const slices = [];
+
+    for (let s = 0; s < count; s++) {
+      const map = sliceBuckets[s];
+      if (!map.size) continue;
+      const sliceGroup = new THREE.Group();
+      let hasMesh = false;
+      map.forEach((b) => {
+        if (!b.pos.length) return;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+        if (b.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+        if (b.uv2) g.setAttribute('uv2', new THREE.Float32BufferAttribute(b.uv2, 2));
+        if (b.col) g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, b.colSize));
+        if (b.tan) g.setAttribute('tangent', new THREE.Float32BufferAttribute(b.tan, 4));
+        const mesh = new THREE.Mesh(g, b.mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        sliceGroup.add(mesh);
+        hasMesh = true;
+      });
+      if (hasMesh) {
+        rigGroup.add(sliceGroup);
+        slices.push({
+          group: sliceGroup,
+          zIndex: s,
+          dir: 1,
+          delay: 0,
+          distScale: 1,
+          startX: 0
+        });
+      }
+    }
+
+    return {
+      isNative: false,
+      group: rigGroup,
+      slices,
+      boxSize: size,
+      materials: Array.from(matCloneMap.values())
+    };
+  }
+
+  function tryBuildNativeLayerRig(model, localBox) {
+    // Detect models already authored as discrete parallel Z-layer slices (e.g. GLB extras.layerIndex)
+    model.updateMatrixWorld(true);
+    const size = localBox.getSize(new THREE.Vector3());
+    const depth = Math.max(size.z, 1e-6);
+    const meshes = [];
+    let taggedCount = 0;
+    let flatCount = 0;
+    const meshBox = new THREE.Box3();
+    const meshCenter = new THREE.Vector3();
+    const meshSize = new THREE.Vector3();
+
+    model.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.position) return;
+      meshBox.setFromObject(obj);
+      meshBox.getCenter(meshCenter);
+      meshBox.getSize(meshSize);
+      const hasTag = obj.userData && typeof obj.userData.layerIndex === 'number';
+      if (hasTag) taggedCount++;
+      if (meshSize.z <= depth * 0.08) flatCount++;
+      meshes.push({
+        obj,
+        zPos: meshCenter.z,
+        layerIndex: hasTag ? obj.userData.layerIndex : meshes.length
+      });
+    });
+
+    if (meshes.length < 3) return null;
+    const isTaggedLayers = taggedCount === meshes.length;
+    const isFlatStack = flatCount === meshes.length && depth > 1e-4;
+    if (!isTaggedLayers && !isFlatStack) return null;
+
+    // Sort back-to-front by Z (tie-break by authored layerIndex) for clean alternating left/right interleaving
+    meshes.sort((a, b) => (a.zPos - b.zPos) || (b.layerIndex - a.layerIndex));
+
+    const invParent = new THREE.Matrix4();
+    const slices = meshes.map((entry, idx) => {
+      const obj = entry.obj;
+      const slideVec = new THREE.Vector3(1, 0, 0);
+      if (obj.parent) {
+        obj.parent.updateMatrixWorld(true);
+        invParent.copy(obj.parent.matrixWorld).invert();
+        // Transform direction + scale from model space (+X) into obj's parent local space
+        const p0 = new THREE.Vector3(0, 0, 0).applyMatrix4(invParent);
+        const p1 = new THREE.Vector3(1, 0, 0).applyMatrix4(invParent);
+        slideVec.subVectors(p1, p0);
+      }
+      return {
+        group: obj,
+        origPos: obj.position.clone(),
+        origVisible: obj.visible,
+        slideVec,
+        zIndex: idx,
+        dir: 1,
+        delay: 0,
+        distScale: 1,
+        startOffset: 0,
+        curOffset: 0
+      };
+    });
+
+    return {
+      isNative: true,
+      group: model,
+      slices,
+      boxSize: size,
+      materials: []
+    };
+  }
+
+  function getOrBuildSliceRig(model) {
+    if (model.userData.__sliceRig) return model.userData.__sliceRig;
+    const localBox = model.userData.__localBox || new THREE.Box3().setFromObject(model);
+    const rig = tryBuildNativeLayerRig(model, localBox) || buildSliceRig(model, localBox, SLICE_COUNT);
+    model.userData.__sliceRig = rig;
+    return rig;
+  }
+
+  function applySliceOffset(rig, slice, offset) {
+    slice.curOffset = offset;
+    if (rig.isNative) {
+      slice.group.position.copy(slice.origPos).addScaledVector(slice.slideVec, offset);
+    } else {
+      slice.group.position.x = offset;
+    }
+  }
+
+  function resetRigSlices(rig) {
+    if (!rig) return;
+    for (let i = 0; i < rig.slices.length; i++) {
+      const s = rig.slices[i];
+      applySliceOffset(rig, s, 0);
+      s.group.visible = rig.isNative ? s.origVisible : true;
+    }
+  }
+
+  function computeOffstageDist(boxSize) {
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const halfVisW = Math.tan(vFov * 0.5) * initialCamZ * Math.max(camera.aspect, 0.75);
+    const maxHoriz = Math.max(boxSize.x, boxSize.z);
+    return Math.max(halfVisW * 1.38 + maxHoriz * 0.68, maxHoriz * 2.35, 1.5);
+  }
+
+  function planSliceChoreography(rig, staggerSpan) {
+    const slices = rig.slices;
+    const n = slices.length;
+    if (!n) return;
+
+    // Interleaved left/right directions: randomized alternation with max 2 consecutive on same side
+    let curDir = Math.random() < 0.5 ? -1 : 1;
+    let runLen = 0;
+    for (let i = 0; i < n; i++) {
+      if (i > 0) {
+        const repeat = runLen < 2 && Math.random() < 0.22;
+        if (repeat) {
+          runLen++;
+        } else {
+          curDir = -curDir;
+          runLen = 1;
+        }
+      } else {
+        runLen = 1;
+      }
+      slices[i].dir = curDir;
+      slices[i].distScale = 0.94 + Math.random() * 0.26;
+    }
+
+    // Front-to-back randomized stagger order (Fisher-Yates shuffle across depth layers)
+    const order = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+    }
+    const denom = Math.max(1, n - 1);
+    for (let rank = 0; rank < n; rank++) {
+      const idx = order[rank];
+      const baseNorm = rank / denom;
+      const jitter = (Math.random() - 0.5) * (0.35 / Math.max(2, n));
+      slices[idx].delay = THREE.MathUtils.clamp(baseNorm + jitter, 0, 1) * staggerSpan;
+    }
+  }
+
+  function parkRigAt(rig, offsetFactor, offstageDist) {
+    for (let i = 0; i < rig.slices.length; i++) {
+      const s = rig.slices[i];
+      applySliceOffset(rig, s, s.dir * offstageDist * s.distScale * offsetFactor);
+      s.group.visible = offsetFactor < 1 ? (rig.isNative ? s.origVisible : true) : false;
+    }
+  }
+
+  function prepareModelMeshes(model) {
+    model.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (m && 'envMapIntensity' in m) m.envMapIntensity = 0.85;
+      });
+    });
+  }
+
+  function centerUnparentedModel(object3d) {
+    object3d.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object3d);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    object3d.position.x -= center.x;
+    object3d.position.y -= center.y;
+    object3d.position.z -= center.z;
+    object3d.updateMatrixWorld(true);
+    box.translate(center.negate());
+    object3d.userData.__localBox = box;
+    return { box, size };
+  }
+
+  function updateSunForModel(maxDim) {
+    const shadowSpan = maxDim * 2.4;
+    sun.position.set(maxDim * 1.8, maxDim * 2.8, maxDim * 1.2);
+    sun.target.position.set(0, 0, 0);
+    sun.target.updateMatrixWorld();
+    sun.shadow.camera.near = 0.1;
+    sun.shadow.camera.far = maxDim * 10;
+    sun.shadow.camera.left = -shadowSpan;
+    sun.shadow.camera.right = shadowSpan;
+    sun.shadow.camera.top = shadowSpan;
+    sun.shadow.camera.bottom = -shadowSpan;
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  function softFrameObject(object3d, centered) {
+    // 只置中新模幾何；保留目前相機／軌道角度（切換不復位）
+    const { size } = centered || centerUnparentedModel(object3d);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const prevZ = initialCamZ;
+    framedHeight = Math.max(size.y, 0.0001);
+    applyVerticalCoverFraming();
+    let scale = 1;
+    if (prevZ > 0.0001) {
+      scale = initialCamZ / prevZ;
+      targetX *= scale;
+      targetY *= scale;
+      targetZ *= scale;
+      camera.position.multiplyScalar(scale);
+    }
+    updateSunForModel(maxDim);
+    return scale;
+  }
+
+  function frameObject(object3d, centered) {
+    const { size } = centered || centerUnparentedModel(object3d);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    framedHeight = Math.max(size.y, 0.0001);
+    applyVerticalCoverFraming();
+
+    lookAt.set(0, 0, 0);
+    camera.position.set(0, 0, initialCamZ);
+    targetX = 0; targetY = 0; targetZ = initialCamZ;
+    modelRoot.position.set(0, 0, 0);
+    modelRoot.rotation.set(0, 0, 0);
+    faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
+    faceFilt.yaw = faceFilt.pitch = faceFilt.zoom = 0;
+    faceSig.yaw = faceSig.pitch = faceSig.zoom = 0;
+    faceSig.conf = 0;
+    orbitYaw = orbitPitch = orbitZoom = 0;
+    faceRest = null;
+    restCalibLeft = REST_CALIB_FRAMES;
+
+    updateSunForModel(maxDim);
+  }
+
+  function beginStageTransition(fromModel) {
+    console.info('[3DExhibit]', STAGE_BUILD);
+    return new Promise((resolve) => {
+      const fx = {
+        active: true,
+        fromModel: fromModel || null,
+        fromRig: null,
+        fromT: 0,
+        fromDist: 0,
+        fromDone: !fromModel,
+        fromDisposed: !fromModel,
+        toModel: null,
+        toRig: null,
+        toT: 0,
+        toDist: 0,
+        toStarted: false,
+        toDone: false,
+        recovering: false,
+        recoverT: 0,
+        resolve
+      };
+
+      if (fromModel) {
+        const rig = getOrBuildSliceRig(fromModel);
+        fx.fromRig = rig;
+        fx.fromDist = computeOffstageDist(rig.boxSize);
+        planSliceChoreography(rig, SLICE_OUT_STAGGER);
+        if (!rig.isNative) {
+          rig.group.scale.set(1, 1, 1);
+          fromModel.visible = false;
+          if (rig.group.parent !== modelRoot) modelRoot.add(rig.group);
+        } else {
+          fromModel.visible = true;
+        }
+        parkRigAt(rig, 0, fx.fromDist);
+      }
+
+      stageFx = fx;
+    });
+  }
+
+  function attachStageIncoming(toModel, toRig, camScale) {
+    if (!stageFx || !stageFx.active) return;
+    const fx = stageFx;
+    fx.toModel = toModel;
+    fx.toRig = toRig;
+    fx.toDist = computeOffstageDist(toRig.boxSize);
+    planSliceChoreography(toRig, SLICE_IN_STAGGER);
+    if (!toRig.isNative) toRig.group.scale.set(1, 1, 1);
+    parkRigAt(toRig, 1, fx.toDist);
+    toRig.group.visible = false;
+    toModel.visible = false;
+    if (toModel.parent !== modelRoot) modelRoot.add(toModel);
+    if (!toRig.isNative && toRig.group.parent !== modelRoot) modelRoot.add(toRig.group);
+
+    // Keep exiting rig visually identical in screen space when camera scales to new model
+    if (fx.fromRig && !fx.fromDone && camScale && Math.abs(camScale - 1) > 1e-4) {
+      fx.fromRig.group.scale.multiplyScalar(camScale);
+      if (fx.fromRig.isNative) fx.fromRig.group.position.multiplyScalar(camScale);
+    }
+
+    if (fx.fromDone || fx.fromT >= SLICE_OVERLAP_SEC) {
+      fx.toStarted = true;
+      fx.toT = 0;
+      toRig.group.visible = true;
+    }
+  }
+
+  function recoverStageFrom() {
+    if (!stageFx || !stageFx.active || !stageFx.fromRig) return;
+    const fx = stageFx;
+    fx.recovering = true;
+    fx.recoverT = 0;
+    fx.fromDone = false;
+    fx.fromRig.group.visible = true;
+    fx.fromRig.slices.forEach((s) => {
+      s.startOffset = s.curOffset || 0;
+      s.group.visible = fx.fromRig.isNative ? s.origVisible : true;
+    });
+  }
+
+  function finishStageFx() {
+    if (!stageFx) return;
+    const fx = stageFx;
+    const done = fx.resolve;
+    fx.active = false;
+    stageFx = null;
+    if (done) done();
+  }
+
+  function tickStage(dt) {
+    if (!stageFx || !stageFx.active) return;
+    const fx = stageFx;
+
+    // Error recovery: slide previous model's slices smoothly back onto the stage
+    if (fx.recovering) {
+      fx.recoverT += dt;
+      const u = Math.min(1, fx.recoverT / SLICE_RECOVER_DUR);
+      const k = 1 - easeOutQuart(u);
+      const slices = fx.fromRig.slices;
+      for (let i = 0; i < slices.length; i++) {
+        applySliceOffset(fx.fromRig, slices[i], slices[i].startOffset * k);
+      }
+      if (u >= 1) {
+        resetRigSlices(fx.fromRig);
+        if (!fx.fromRig.isNative && fx.fromRig.group.parent) fx.fromRig.group.parent.remove(fx.fromRig.group);
+        if (fx.fromModel) fx.fromModel.visible = true;
+        finishStageFx();
+      }
+      return;
+    }
+
+    // 1. Exiting old model slices
+    if (!fx.fromDone && fx.fromRig) {
+      fx.fromT += dt;
+      const slices = fx.fromRig.slices;
+      let allOut = true;
+      for (let i = 0; i < slices.length; i++) {
+        const s = slices[i];
+        const localT = fx.fromT - s.delay;
+        if (localT <= 0) {
+          applySliceOffset(fx.fromRig, s, 0);
+          s.group.visible = fx.fromRig.isNative ? s.origVisible : true;
+          allOut = false;
+        } else {
+          const u = Math.min(1, localT / SLICE_OUT_DUR);
+          const e = easeInCubic(u);
+          applySliceOffset(fx.fromRig, s, s.dir * fx.fromDist * s.distScale * e);
+          s.group.visible = u < 1 ? (fx.fromRig.isNative ? s.origVisible : true) : false;
+          if (u < 1) allOut = false;
+        }
+      }
+      if (allOut) {
+        fx.fromDone = true;
+        fx.fromRig.group.visible = false;
+        // Dispose old model immediately once new model is confirmed loaded
+        if (fx.toModel && !fx.fromDisposed) {
+          disposeObject3D(fx.fromModel);
+          fx.fromModel = null;
+          fx.fromRig = null;
+          fx.fromDisposed = true;
+        }
+      }
+    }
+
+    // Trigger incoming slices once overlap threshold or exit completion is reached
+    if (fx.toRig && !fx.toStarted && (fx.fromDone || fx.fromT >= SLICE_OVERLAP_SEC)) {
+      fx.toStarted = true;
+      fx.toT = 0;
+      fx.toRig.group.visible = true;
+    }
+
+    // 2. Entering new model slices
+    if (fx.toStarted && !fx.toDone && fx.toRig) {
+      fx.toT += dt;
+      const slices = fx.toRig.slices;
+      let allIn = true;
+      for (let i = 0; i < slices.length; i++) {
+        const s = slices[i];
+        const localT = fx.toT - s.delay;
+        if (localT <= 0) {
+          applySliceOffset(fx.toRig, s, s.dir * fx.toDist * s.distScale);
+          s.group.visible = false;
+          allIn = false;
+        } else {
+          const u = Math.min(1, localT / SLICE_IN_DUR);
+          const e = 1 - easeOutQuart(u);
+          applySliceOffset(fx.toRig, s, s.dir * fx.toDist * s.distScale * e);
+          s.group.visible = fx.toRig.isNative ? s.origVisible : true;
+          if (u < 1) allIn = false;
+        }
+      }
+      if (allIn) {
+        fx.toDone = true;
+        resetRigSlices(fx.toRig);
+        if (!fx.toRig.isNative && fx.toRig.group.parent) fx.toRig.group.parent.remove(fx.toRig.group);
+        if (fx.toModel) fx.toModel.visible = true;
+      }
+    }
+
+    if (fx.fromDone && fx.toDone) {
+      if (fx.fromModel && !fx.fromDisposed) {
+        disposeObject3D(fx.fromModel);
+        fx.fromModel = null;
+        fx.fromRig = null;
+        fx.fromDisposed = true;
+      }
+      finishStageFx();
+    }
+  }
+
+  async function morphSwapModel(loadPromise) {
+    const existing = modelRoot.children.filter((c) => !c.userData.__isSliceRig);
+    const fromModel = existing[0] || null;
+    for (let i = 1; i < existing.length; i++) disposeObject3D(existing[i]);
+
+    const stageDone = beginStageTransition(fromModel);
+
+    try {
+      const gltf = await loadPromise;
+      const model = gltf.scene;
+      prepareModelMeshes(model);
+      const centered = centerUnparentedModel(model);
+      const toRig = getOrBuildSliceRig(model);
+      let camScale = 1;
+      if (!fromModel) {
+        frameObject(model, centered);
+      } else {
+        camScale = softFrameObject(model, centered);
+      }
+      attachStageIncoming(model, toRig, camScale);
+    } catch (err) {
+      if (fromModel && stageFx && stageFx.active) {
+        recoverStageFrom();
+        await stageDone;
+      } else if (stageFx) {
+        finishStageFx();
+      }
+      throw err;
+    }
+
+    await stageDone;
+  }
+
+  let userSlot = null;
+  const slotOf = (key) => (key === '0' ? userSlot : manifest?.slots?.[key]);
+
+  const userDb = () => new Promise((resolve, reject) => {
+    const r = indexedDB.open('3dexhibit', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  async function userStore(mode, fn) {
+    const db = await userDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', mode);
+      const req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function setUserModel(blob, name, ext) {
+    if (userSlot?.file) URL.revokeObjectURL(userSlot.file);
+    userSlot = { file: URL.createObjectURL(blob), name: name || '我的模型', ext: ext || 'glb' };
+  }
+
+  async function useUserFile(file) {
+    if (!file) return;
+    const ext = extOf(file.name);
+    if (!MODEL_EXTS.includes(ext)) {
+      toast('支援 ' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／'));
+      return;
+    }
+    if (loadingModel) return;
+    setUserModel(file, file.name.replace(/\.[^.]+$/, ''), ext);
+    userStore('readwrite', (s) => s.put({ blob: file, name: userSlot.name, ext }, 'user')).catch(() => {});
+    await selectSlot('0');
+  }
+
+  async function restoreUserModel() {
+    try {
+      const v = await userStore('readonly', (s) => s.get('user'));
+      if (v?.blob) setUserModel(v.blob, v.name, v.ext);
+    } catch {}
+  }
+
+  function renderSlotHud() {
+    const hud = $('slotHud');
+    hud.innerHTML = '';
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'slot-key up' + (currentSlot === '0' ? ' on' : '');
+    up.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>';
+    up.title = '上傳 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '）';
+    up.addEventListener('click', openUpload);
+    hud.appendChild(up);
+    for (let i = 1; i <= 9; i++) {
+      const key = String(i);
+      const slot = slotOf(key) || {};
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'slot-key'
+        + (key === currentSlot ? ' on' : '')
+        + (!slot.file ? ' empty' : '');
+      btn.textContent = key;
+      btn.title = slot.name || ('展品 ' + key);
+      btn.disabled = !slot.file;
+      btn.addEventListener('click', () => { selectSlot(key); });
+      hud.appendChild(btn);
+    }
+    if (fsSupported) {
+      const fs = document.createElement('button');
+      fs.type = 'button';
+      fs.className = 'slot-key up';
+      fs.title = isFullscreen() ? '離開全螢幕' : '全螢幕';
+      fs.innerHTML = isFullscreen()
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+      fs.addEventListener('click', toggleFullscreen);
+      hud.appendChild(fs);
+    }
+  }
+
+  const docEl = document.documentElement;
+  const fsSupported = !!(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+  const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function toggleFullscreen() {
+    if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl);
+  }
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((t) => document.addEventListener(t, () => {
+    document.body.classList.toggle('fs', isFullscreen());
+    renderSlotHud();
+    requestAnimationFrame(resize);
+  }));
+  $('viewport').addEventListener('dblclick', () => { if (isFullscreen()) toggleFullscreen(); });
+
+  function sceneHasModel() {
+    return modelRoot.children.length > 0;
+  }
+
+  function openUpload() {
+    if (loadingModel) return;
+    $('glbInput').click();
+  }
+
+  function syncEmptyUi() {
+    const empty = !loadingModel && !sceneHasModel();
+    $('viewport').classList.toggle('empty', empty);
+    const hint = $('emptyHint');
+    if (hint) {
+      hint.classList.toggle('show', empty);
+      hint.setAttribute('aria-hidden', empty ? 'false' : 'true');
+    }
+  }
+
+  async function selectSlot(key) {
+    if (!slotOf(key)?.file) {
+      if (key === '0') openUpload();
+      else toast('槽位 ' + key + ' 尚無模型');
+      return;
+    }
+    if (loadingModel) return;
+    currentSlot = key;
+    renderSlotHud();
+    await loadSlotModel(key);
+  }
+
+  $('glbInput').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    useUserFile(f);
+  });
+  const vp = $('viewport');
+  ['dragenter', 'dragover'].forEach((t) => window.addEventListener(t, (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault();
+    vp.classList.add('drop');
+  }));
+  ['dragleave', 'drop'].forEach((t) => window.addEventListener(t, (e) => {
+    if (t === 'dragleave' && e.relatedTarget) return;
+    vp.classList.remove('drop');
+    if (t !== 'drop') return;
+    e.preventDefault();
+    useUserFile(e.dataTransfer?.files?.[0]);
+  }));
+
+  async function loadSlotModel(key) {
+    const slot = slotOf(key);
+    if (!slot?.file) {
+      syncEmptyUi();
+      return;
+    }
+    loadingModel = true;
+    syncEmptyUi();
+    try {
+      const url = resolveUrl(slot.file);
+      // 過場與載入並行：舊模切片先橫向滑出，新模備妥後穿插滑入
+      await morphSwapModel(loadModel(url, slot.ext || extOf(slot.file)));
+    } catch (err) {
+      console.error(err);
+      toast('載入失敗');
+      if (stageFx) finishStageFx();
+    } finally {
+      loadingModel = false;
+      syncEmptyUi();
+    }
+  }
+
+  async function fetchManifest() {
+    // 本機相對路徑優先，避免先打遠端拖慢
+    const tryUrls = ['./manifest.json'];
+    if (libBase) tryUrls.push(libBase + 'manifest.json');
+    tryUrls.push(REMOTE_LIB + 'manifest.json');
+    let lastErr = null;
+    for (const url of tryUrls) {
+      try {
+        const res = await fetch(url, { cache: 'default' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (url.startsWith('http')) {
+          libBase = url.replace(/manifest\.json$/, '');
+        } else {
+          libBase = '';
+        }
+        return data;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('manifest not found');
+  }
+
+  function resize() {
+    const box = $('viewport').getBoundingClientRect();
+    const w = Math.max(1, box.width);
+    const h = Math.max(1, box.height);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, true);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    const prevZ = initialCamZ;
+    applyVerticalCoverFraming();
+    if (prevZ > 0) {
+      const scale = initialCamZ / prevZ;
+      targetX *= scale; targetY *= scale; targetZ *= scale;
+      camera.position.multiplyScalar(scale);
+    }
+  }
+
+  const faceMesh = new FaceMesh({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+  });
+  faceMesh.setOptions({
+    maxNumFaces: 1,
+    refineLandmarks: false,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+  faceMesh.onResults((results) => {
+    if (!results.multiFaceLandmarks?.length) {
+      // 丟失追蹤：降 conf 但保留 faceRaw，姿勢不復位
+      faceSig.conf *= 0.92;
+      return;
+    }
+    const landmarks = results.multiFaceLandmarks[0];
+    const nose = landmarks[1];
+    const box = landmarkBounds(landmarks, 0.1);
+    const faceCx = (box.minX + box.maxX) * 0.5;
+    const faceCy = (box.minY + box.maxY) * 0.5;
+    const noseZ = nose.z || 0;
+
+    if (restCalibLeft > 0) {
+      if (!faceRest) {
+        faceRest = { x: nose.x, y: nose.y, z: noseZ, cx: faceCx, cy: faceCy };
+      } else {
+        const t = 1 / (REST_CALIB_FRAMES - restCalibLeft + 1);
+        faceRest.x += (nose.x - faceRest.x) * t;
+        faceRest.y += (nose.y - faceRest.y) * t;
+        faceRest.z += (noseZ - faceRest.z) * t;
+        faceRest.cx += (faceCx - faceRest.cx) * t;
+        faceRest.cy += (faceCy - faceRest.cy) * t;
+      }
+      restCalibLeft -= 1;
+      faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
+      faceSig.conf = Math.min(1, faceSig.conf * 0.45 + 0.55);
+      return;
+    }
+
+    const yawAbs = (0.5 - nose.x) * FACE_GAIN;
+    const pitchAbs = (0.5 - nose.y) * FACE_GAIN;
+    const yawFromRest = (faceRest.x - nose.x) * FACE_GAIN;
+    const pitchFromRest = (faceRest.y - nose.y) * FACE_GAIN;
+    const yawFromBox = (faceRest.cx - faceCx) * (FACE_GAIN * 0.6);
+    const pitchFromBox = (faceRest.cy - faceCy) * (FACE_GAIN * 0.6);
+
+    faceRaw.yaw = THREE.MathUtils.clamp(yawAbs * 0.55 + yawFromRest * 0.45 + yawFromBox * 0.35, -1.2, 1.2);
+    faceRaw.pitch = THREE.MathUtils.clamp(pitchAbs * 0.55 + pitchFromRest * 0.45 + pitchFromBox * 0.35, -1.15, 1.15);
+    faceRaw.zoom = THREE.MathUtils.clamp((faceRest.z - noseZ) * 7.5 + (0.0 - noseZ) * 2.5, -1, 1);
+    faceSig.conf = Math.min(1, faceSig.conf * 0.45 + 0.55);
+  });
+
+  const MODES = ['rotate', 'fly', 'track'];
+  let mode = 'rotate';
+  let cameraUtil = null;
+  let trackOn = false;
+  const rot = { spin: 0, pitch: 0, zoom: 0, dragging: false, lastX: 0, lastY: 0 };
+
+  function resetFace() {
+    faceRest = null;
+    restCalibLeft = REST_CALIB_FRAMES;
+    faceRaw.yaw = faceRaw.pitch = faceRaw.zoom = 0;
+    faceFilt.yaw = faceFilt.pitch = faceFilt.zoom = 0;
+    faceSig.yaw = faceSig.pitch = faceSig.zoom = 0;
+    faceSig.conf = 0;
+  }
+
+  async function startTracking() {
+    resetFace();
+    try {
+      if (faceMesh.initialize) await faceMesh.initialize();
+      cameraUtil = cameraUtil || new Camera(videoElement, {
+        onFrame: async () => {
+          if (trackOn && videoElement.readyState >= 2) await faceMesh.send({ image: videoElement });
+        },
+        width: 640,
+        height: 480
+      });
+      trackOn = true;
+      await cameraUtil.start();
+    } catch (err) {
+      console.error(err);
+      trackOn = false;
+      toast('無法開啟相機');
+      setMode('rotate');
+    }
+  }
+
+  function stopTracking() {
+    trackOn = false;
+    try { cameraUtil?.stop(); } catch {}
+    const s = videoElement.srcObject;
+    if (s) s.getTracks().forEach((tr) => tr.stop());
+    videoElement.srcObject = null;
+    cameraUtil = null;
+  }
+
+  function setMode(next) {
+    if (!MODES.includes(next)) return;
+    const prev = mode;
+    mode = next;
+    const y = modelRoot.rotation.y;
+    modelRoot.rotation.y = Math.atan2(Math.sin(y), Math.cos(y));
+    rot.spin = modelRoot.rotation.y;
+    rot.pitch = modelRoot.rotation.x;
+    document.querySelectorAll('#modeSeg button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.mode === mode);
+      b.setAttribute('aria-selected', b.dataset.mode === mode);
+    });
+    $('viewport').classList.toggle('grab', mode !== 'track');
+    if (mode === 'fly' && prev !== 'fly') {
+      const f = lookAt.clone().sub(camera.position).normalize();
+      fly.pos.copy(camera.position);
+      fly.yaw = Math.atan2(-f.x, -f.z);
+      fly.pitch = Math.asin(THREE.MathUtils.clamp(f.y, -1, 1));
+      fly.vel.set(0, 0, 0);
+    }
+    if (mode === 'track' && !trackOn) startTracking();
+    if (mode !== 'track' && prev === 'track') stopTracking();
+  }
+  document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  const vpEl = $('viewport');
+  const pointers = new Map();
+  let pinchDist = 0;
+  let pressStart = null;
+  let pinchUsed = false;
+  const pinchSpan = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  vpEl.addEventListener('pointerdown', (e) => {
+    if (mode === 'track') {
+      if (!sceneHasModel() && !loadingModel) {
+        pressStart = { x: e.clientX, y: e.clientY, moved: false };
+      }
+      return;
+    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { vpEl.setPointerCapture(e.pointerId); } catch {}
+    rot.dragging = pointers.size === 1;
+    rot.lastX = e.clientX;
+    rot.lastY = e.clientY;
+    pressStart = { x: e.clientX, y: e.clientY, moved: false };
+    if (pointers.size === 2) {
+      pinchDist = pinchSpan();
+      pinchUsed = true;
+    }
+  });
+  vpEl.addEventListener('pointermove', (e) => {
+    if (pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) pressStart.moved = true;
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const d = pinchSpan();
+      if (pinchDist) {
+        if (mode === 'fly') flyForward((d - pinchDist) * 0.006);
+        else rot.zoom = THREE.MathUtils.clamp(rot.zoom + (d - pinchDist) * 0.004, -0.6, 0.6);
+      }
+      pinchDist = d;
+      return;
+    }
+    if (!rot.dragging) return;
+    const dx = e.clientX - rot.lastX;
+    const dy = e.clientY - rot.lastY;
+    if (mode === 'fly') {
+      fly.yaw -= dx * 0.004;
+      fly.pitch = THREE.MathUtils.clamp(fly.pitch - dy * 0.004, -1.45, 1.45);
+    } else {
+      rot.spin += dx * 0.008;
+      rot.pitch = THREE.MathUtils.clamp(rot.pitch + dy * 0.005, -0.6, 0.6);
+    }
+    rot.lastX = e.clientX;
+    rot.lastY = e.clientY;
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => vpEl.addEventListener(t, (e) => {
+    pointers.delete(e.pointerId);
+    pinchDist = 0;
+    rot.dragging = false;
+    if (t === 'pointerup' && pressStart && !pressStart.moved && !pinchUsed && !loadingModel && !sceneHasModel()) {
+      openUpload();
+    }
+    if (!pointers.size) {
+      pressStart = null;
+      pinchUsed = false;
+    }
+  }));
+  vpEl.addEventListener('wheel', (e) => {
+    if (mode === 'track') return;
+    e.preventDefault();
+    if (mode === 'fly') flyForward(-e.deltaY * 0.0025);
+    else rot.zoom = THREE.MathUtils.clamp(rot.zoom - e.deltaY * 0.0012, -0.6, 0.6);
+  }, { passive: false });
+
+  function applyRotate(dt, t) {
+    targetX = 0;
+    targetY = 0;
+    targetZ = initialCamZ * (1 - rot.zoom * 0.5);
+    modelRoot.rotation.y += (rot.spin - modelRoot.rotation.y) * 0.35;
+    modelRoot.rotation.x += (rot.pitch - modelRoot.rotation.x) * CAM_LERP;
+  }
+
+  const fly = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, vel: new THREE.Vector3() };
+  const keys = new Set();
+  const FLY_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+  const flyDir = () => new THREE.Vector3(-Math.sin(fly.yaw) * Math.cos(fly.pitch), Math.sin(fly.pitch), -Math.cos(fly.yaw) * Math.cos(fly.pitch));
+  function flyForward(amount) {
+    fly.pos.addScaledVector(flyDir(), amount * initialCamZ);
+  }
+
+  function applyFly(dt) {
+    const right = new THREE.Vector3(Math.cos(fly.yaw), 0, -Math.sin(fly.yaw));
+    const want = new THREE.Vector3();
+    const k = (...c) => c.some((x) => keys.has(x));
+    if (k('KeyW', 'ArrowUp')) want.addScaledVector(flyDir(), 1);
+    if (k('KeyS', 'ArrowDown')) want.addScaledVector(flyDir(), -1);
+    if (k('KeyD', 'ArrowRight')) want.add(right);
+    if (k('KeyA', 'ArrowLeft')) want.sub(right);
+    if (k('KeyE', 'Space')) want.y += 1;
+    if (k('KeyQ')) want.y -= 1;
+    if (want.lengthSq()) want.normalize().multiplyScalar(initialCamZ * 0.9 * (k('ShiftLeft', 'ShiftRight') ? 2.5 : 1));
+    fly.vel.lerp(want, 1 - Math.exp(-8 * dt));
+    if (!want.lengthSq() && fly.vel.length() < initialCamZ * 0.01) fly.vel.set(0, 0, 0);
+    fly.pos.addScaledVector(fly.vel, dt);
+    modelRoot.rotation.y += (0 - modelRoot.rotation.y) * 0.05;
+    modelRoot.rotation.x += (0 - modelRoot.rotation.x) * 0.05;
+  }
+
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+
+  window.addEventListener('keydown', (e) => {
+    if (FLY_KEYS.includes(e.code)) {
+      keys.add(e.code);
+      if (mode === 'fly') e.preventDefault();
+    }
+    if (e.repeat) return;
+    if ((e.key === 'f' || e.key === 'F') && fsSupported && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    }
+    if (e.key >= '0' && e.key <= '9') {
+      e.preventDefault();
+      selectSlot(e.key);
+    }
+  });
+
+  window.addEventListener('resize', resize);
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.elapsedTime;
+    const camLerp = CAM_LERP;
+    if (mode === 'track') {
+      updateTrackingFilter(dt);
+      const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
+      const modelPitch = orbitPitch * 0.35;
+      modelRoot.rotation.y += (modelYaw - modelRoot.rotation.y) * CAM_LERP;
+      modelRoot.rotation.x += (modelPitch - modelRoot.rotation.x) * CAM_LERP;
+    } else if (mode === 'rotate') {
+      applyRotate(dt, t);
+    } else {
+      applyFly(dt);
+    }
+    if (mode === 'fly') {
+      camera.position.copy(fly.pos);
+      camera.rotation.set(fly.pitch, fly.yaw, 0, 'YXZ');
+    } else {
+      camera.position.x += (targetX - camera.position.x) * camLerp;
+      camera.position.y += (targetY - camera.position.y) * camLerp;
+      camera.position.z += (targetZ - camera.position.z) * camLerp;
+      camera.lookAt(lookAt);
+    }
+    tickStage(dt);
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  }
+
+  async function boot() {
+    try {
+      resize();
+      const userP = restoreUserModel();
+      manifest = await fetchManifest();
+      await userP;
+      renderSlotHud();
+      // HDR 背景載，不擋首模
+      const envP = loadEnv();
+      const first = Object.keys(manifest.slots || {}).find((k) => manifest.slots[k].file) || '1';
+      currentSlot = first;
+      renderSlotHud();
+      await loadSlotModel(first);
+      syncEmptyUi();
+      envP.catch(() => {});
+    } catch (err) {
+      console.error(err);
+      toast(err?.message || String(err));
+    }
+  }
+
+  setMode('rotate');
+  animate();
+  boot();
+})();
+  </script>
+</body>
+</html>
