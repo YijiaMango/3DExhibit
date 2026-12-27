@@ -1082,10 +1082,21 @@
     });
   }
 
+  const MODEL_MAX_DIM = 1.6; // 對齊現有 01–06.glb 包圍箱基準尺寸（最大邊 1.60）
+  const MODEL_MIN_DIM = 0.25;
+
   function centerUnparentedModel(object3d) {
     object3d.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(object3d);
-    const size = box.getSize(new THREE.Vector3());
+    let box = new THREE.Box3().setFromObject(object3d);
+    let size = box.getSize(new THREE.Vector3());
+    const rawMax = Math.max(size.x, size.y, size.z);
+    if (rawMax > MODEL_MAX_DIM + 1e-4 || (rawMax > 1e-6 && rawMax < MODEL_MIN_DIM)) {
+      const s = MODEL_MAX_DIM / rawMax;
+      object3d.scale.multiplyScalar(s);
+      object3d.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(object3d);
+      size = box.getSize(new THREE.Vector3());
+    }
     const center = box.getCenter(new THREE.Vector3());
     object3d.position.x -= center.x;
     object3d.position.y -= center.y;
@@ -1261,6 +1272,10 @@
     const maxM = Math.max(chosen[chosen.length - 1].measure, minM + 1e-8);
 
     const objWorldPos = new THREE.Vector3();
+    const invParent = new THREE.Matrix4();
+    const p0 = new THREE.Vector3();
+    const pxVec = new THREE.Vector3();
+    const pyVec = new THREE.Vector3();
     const items = chosen.map((e) => {
       // Smaller chunks get slightly livelier micro-sway; spatially close slices stay smoothly coherent
       const normSmall = 1 - (e.measure - minM) / (maxM - minM);
@@ -1269,10 +1284,23 @@
       const cyNorm = e.cy / maxDim;
       const czNorm = e.cz / maxDim;
       objWorldPos.setFromMatrixPosition(e.obj.matrixWorld);
+      const axisX = new THREE.Vector3(1, 0, 0);
+      const axisY = new THREE.Vector3(0, 1, 0);
+      if (e.obj.parent) {
+        e.obj.parent.updateMatrixWorld(true);
+        invParent.copy(e.obj.parent.matrixWorld).invert();
+        p0.set(0, 0, 0).applyMatrix4(invParent);
+        pxVec.set(1, 0, 0).applyMatrix4(invParent);
+        pyVec.set(0, 1, 0).applyMatrix4(invParent);
+        axisX.subVectors(pxVec, p0);
+        axisY.subVectors(pyVec, p0);
+      }
       return {
         obj: e.obj,
         origPos: e.obj.position.clone(),
         origRotZ: e.obj.rotation.z,
+        axisX,
+        axisY,
         pivotX: e.cx - objWorldPos.x,
         pivotY: e.cy - objWorldPos.y,
         ampScale,
@@ -1320,7 +1348,9 @@
       const py = it.pivotY;
       const pivDx = px * (1 - c) + py * s;
       const pivDy = py * (1 - c) - px * s;
-      it.obj.position.set(it.origPos.x + nx + pivDx, it.origPos.y + ny + pivDy, it.origPos.z);
+      it.obj.position.copy(it.origPos)
+        .addScaledVector(it.axisX, nx + pivDx)
+        .addScaledVector(it.axisY, ny + pivDy);
       it.obj.rotation.z = it.origRotZ + rz;
     }
     return true;
