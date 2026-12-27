@@ -2174,8 +2174,8 @@
       btn.className = 'slot-key'
         + (key === currentSlot ? ' on' : '')
         + (!slot.file ? ' empty' : '');
-      btn.textContent = code;
-      btn.title = slot.name || (key === '0' ? '上傳模型槽位 00' : ('展品 ' + code));
+      btn.textContent = key;
+      btn.title = slot.name || (key === '0' ? '上傳模型槽位 0' : ('展品 ' + code));
       btn.disabled = !slot.file;
       btn.addEventListener('click', () => { selectSlot(key); });
       hud.appendChild(btn);
