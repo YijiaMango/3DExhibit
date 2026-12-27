@@ -259,38 +259,47 @@
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 80);
   camera.position.set(0, 0, initialCamZ);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const MAX_DPR = isMobile ? 1.5 : 2;
+  const SHADOW_SIZE = isMobile ? 512 : 1024;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.physicallyCorrectLights = true;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('viewport').appendChild(renderer.domElement);
 
-  // Soft gallery spatial lighting rig (shadow-driven depth)
+  let dirtyFrames = 4;
+  let shadowDirty = true;
+  function markDirty(updateShadow = false) {
+    dirtyFrames = Math.max(dirtyFrames, 2);
+    if (updateShadow) shadowDirty = true;
+  }
+
+  // Soft gallery spatial lighting rig (single optimized shadow map + lightweight fill)
   const hemi = new THREE.HemisphereLight(0xfff4e4, 0x261e18, 0.34);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+  const sun = new THREE.DirectionalLight(0xfff0d8, 3.6);
   sun.position.set(1.45, 1.9, 1.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
   sun.shadow.bias = -0.0003;
   sun.shadow.normalBias = 0.003;
-  sun.shadow.radius = 4.2;
+  sun.shadow.radius = isMobile ? 3.5 : 4.2;
   scene.add(sun);
   scene.add(sun.target);
 
-  const gallerySpot = new THREE.SpotLight(0xffe6bf, 10, 0, Math.PI / 3.1, 0.92, 2);
+  const gallerySpot = new THREE.SpotLight(0xffe6bf, 8, 0, Math.PI / 3.1, 0.92, 2);
   gallerySpot.position.set(-0.35, 1.85, 2.0);
   gallerySpot.target.position.set(0, -0.05, 0);
-  gallerySpot.castShadow = true;
-  gallerySpot.shadow.mapSize.set(1024, 1024);
-  gallerySpot.shadow.bias = -0.0004;
-  gallerySpot.shadow.normalBias = 0.003;
-  gallerySpot.shadow.radius = 5.0;
+  gallerySpot.castShadow = false;
   scene.add(gallerySpot);
   scene.add(gallerySpot.target);
 
@@ -385,14 +394,32 @@
     return base + rel.replace(/^\.\//, '');
   }
 
-  function loadGltf(url) {
+  const glbBufferCache = new Map();
+  const GLB_CACHE_MAX = 8;
+
+  async function loadGltf(url, ext) {
+    const isGlb = ext === 'glb' || /\.glb(\?|$)/i.test(url);
+    if (isGlb && !/^blob:/i.test(url)) {
+      let buf = glbBufferCache.get(url);
+      if (buf) {
+        glbBufferCache.delete(url);
+        glbBufferCache.set(url, buf);
+      } else {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        buf = await res.arrayBuffer();
+        glbBufferCache.set(url, buf);
+        if (glbBufferCache.size > GLB_CACHE_MAX) {
+          glbBufferCache.delete(glbBufferCache.keys().next().value);
+        }
+      }
+      const basePath = url.replace(/[^/]*$/, '');
+      return new Promise((resolve, reject) => {
+        new THREE.GLTFLoader().parse(buf.slice(0), basePath, resolve, reject);
+      });
+    }
     return new Promise((resolve, reject) => {
-      new THREE.GLTFLoader().load(
-        url,
-        resolve,
-        undefined,
-        reject
-      );
+      new THREE.GLTFLoader().load(url, resolve, undefined, reject);
     });
   }
 
@@ -418,7 +445,7 @@
 
   async function loadModel(url, ext) {
     ext = ext || extOf(url) || 'glb';
-    if (ext === 'glb' || ext === 'gltf') return loadGltf(url);
+    if (ext === 'glb' || ext === 'gltf') return loadGltf(url, ext);
     const def = EXTRA_LOADERS[ext];
     if (!def) throw new Error('不支援的格式：' + ext);
     for (const d of def.deps) await loadScript(THREE_EX + d);
@@ -448,6 +475,7 @@
           scene.background = new THREE.Color(0x000000);
           texture.dispose();
           pmrem.dispose();
+          markDirty(false);
           resolve();
         },
         undefined,
@@ -974,30 +1002,30 @@
 
   function upgradeUnlitMaterial(m) {
     if (!m || !m.isMeshBasicMaterial) return m;
-    const std = new THREE.MeshStandardMaterial({
+    // Matte MeshPhongMaterial skips expensive GGX PBR + PMREM IBL lookups while keeping per-pixel soft lighting & shadows
+    const mat = new THREE.MeshPhongMaterial({
       name: m.name,
       color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+      specular: new THREE.Color(0x000000),
+      shininess: 0,
       map: m.map || null,
       alphaMap: m.alphaMap || null,
       aoMap: m.aoMap || null,
       aoMapIntensity: m.aoMapIntensity !== undefined ? m.aoMapIntensity : 1,
       transparent: m.transparent,
       opacity: m.opacity,
-      alphaTest: m.alphaTest,
+      alphaTest: m.transparent ? Math.max(m.alphaTest || 0, 0.02) : m.alphaTest,
       side: m.side,
       depthWrite: m.depthWrite,
       depthTest: m.depthTest,
       vertexColors: m.vertexColors,
-      roughness: 0.92,
-      metalness: 0.0,
-      envMapIntensity: 0.16,
       shadowSide: THREE.DoubleSide,
       emissive: m.color ? m.color.clone() : new THREE.Color(0xffffff),
       emissiveMap: m.map || null,
-      emissiveIntensity: 0.07
+      emissiveIntensity: 0.08
     });
     m.dispose();
-    return std;
+    return mat;
   }
 
   function prepareModelMeshes(model) {
@@ -1057,20 +1085,16 @@
     sun.shadow.camera.bottom = -shadowSpan;
     sun.shadow.camera.updateProjectionMatrix();
 
-    // Scale-invariant soft shadow-casting overhead gallery spotlight
+    // Scale-invariant soft overhead gallery spotlight (no extra shadow pass)
     gallerySpot.position.set(-maxDim * 0.35, maxDim * 1.85, maxDim * 2.0);
     gallerySpot.target.position.set(0, -maxDim * 0.05, 0);
     gallerySpot.target.updateMatrixWorld();
     const spotDistSq = gallerySpot.position.lengthSq();
-    gallerySpot.intensity = 1.55 * spotDistSq;
-    gallerySpot.shadow.bias = -0.0004;
-    gallerySpot.shadow.normalBias = maxDim * 0.002;
-    gallerySpot.shadow.camera.near = maxDim * 0.2;
-    gallerySpot.shadow.camera.far = maxDim * 8;
-    gallerySpot.shadow.camera.updateProjectionMatrix();
+    gallerySpot.intensity = 0.85 * spotDistSq;
 
     rimLight.position.set(-maxDim * 2.2, maxDim * 0.65, -maxDim * 0.35);
     bounce.position.set(maxDim * 1.5, -maxDim * 1.5, -maxDim * 1.8);
+    markDirty(true);
   }
 
   function softFrameObject(object3d, centered) {
@@ -1202,6 +1226,7 @@
     const done = fx.resolve;
     fx.active = false;
     stageFx = null;
+    markDirty(true);
     if (done) done();
   }
 
@@ -1925,6 +1950,7 @@
       targetX *= scale; targetY *= scale; targetZ *= scale;
       camera.position.multiplyScalar(scale);
     }
+    markDirty(false);
   }
 
   const faceMesh = new FaceMesh({
@@ -2046,6 +2072,7 @@
     }
     if (mode === 'track' && !trackOn) startTracking();
     if (mode !== 'track' && prev === 'track') stopTracking();
+    markDirty(false);
   }
   document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
@@ -2084,6 +2111,7 @@
         else rot.zoom = THREE.MathUtils.clamp(rot.zoom + (d - pinchDist) * 0.004, -0.6, 0.6);
       }
       pinchDist = d;
+      markDirty(false);
       return;
     }
     if (!rot.dragging) return;
@@ -2098,6 +2126,7 @@
     }
     rot.lastX = e.clientX;
     rot.lastY = e.clientY;
+    markDirty(false);
   });
   ['pointerup', 'pointercancel'].forEach((t) => vpEl.addEventListener(t, (e) => {
     pointers.delete(e.pointerId);
@@ -2116,6 +2145,7 @@
     e.preventDefault();
     if (mode === 'fly') flyForward(-e.deltaY * 0.0025);
     else rot.zoom = THREE.MathUtils.clamp(rot.zoom - e.deltaY * 0.0012, -0.6, 0.6);
+    markDirty(false);
   }, { passive: false });
 
   function applyRotate(dt, t) {
@@ -2244,6 +2274,13 @@
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
     const camLerp = CAM_LERP;
+    const prevRotY = modelRoot.rotation.y;
+    const prevRotX = modelRoot.rotation.x;
+    const prevCamX = camera.position.x;
+    const prevCamY = camera.position.y;
+    const prevCamZ = camera.position.z;
+    const fxActive = !!(stageFx && stageFx.active);
+
     if (mode === 'track') {
       updateTrackingFilter(dt);
       const modelYaw = -orbitYaw * MODEL_YAW + Math.sin(t * 0.12) * 0.03;
@@ -2264,7 +2301,23 @@
       camera.position.z += (targetZ - camera.position.z) * camLerp;
       camera.lookAt(lookAt);
     }
-    tickStage(dt);
+
+    if (fxActive) tickStage(dt);
+
+    const rotChanged = Math.abs(modelRoot.rotation.y - prevRotY) > 1e-4 || Math.abs(modelRoot.rotation.x - prevRotX) > 1e-4;
+    const camChanged = Math.abs(camera.position.x - prevCamX) > 1e-4 || Math.abs(camera.position.y - prevCamY) > 1e-4 || Math.abs(camera.position.z - prevCamZ) > 1e-4;
+    const moving = fxActive || rotChanged || camChanged || rot.dragging || mode === 'track' || (mode === 'fly' && (keys.size > 0 || fly.vel.lengthSq() > 1e-6));
+
+    if (!moving && dirtyFrames <= 0) return;
+    if (dirtyFrames > 0) dirtyFrames--;
+
+    if (fxActive || rotChanged || shadowDirty) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowDirty = false;
+    } else {
+      renderer.shadowMap.needsUpdate = false;
+    }
+
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   }
