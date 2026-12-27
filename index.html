@@ -195,10 +195,16 @@
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col gap-1.5">
       <div class="min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         <div class="min-w-0 truncate font-bold tracking-wider text-base sm:text-xl whitespace-nowrap"><span class="text-white hidden min-[640px]:inline">Yijia Mango </span><span class="text-spot">3DExhibit</span></div>
-        <div id="modeSeg" role="tablist" aria-label="觀看模式">
-          <button type="button" data-mode="rotate">旋轉</button>
-          <button type="button" data-mode="fly">飛行</button>
-          <button type="button" data-mode="track">追蹤</button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="uploadBtn" class="slot-key up" aria-label="上傳 3D 模型" title="上傳 3D 模型">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>
+          </button>
+          <div id="modeSeg" role="tablist" aria-label="觀看模式">
+            <button type="button" data-mode="rotate">旋轉</button>
+            <button type="button" data-mode="fly">飛行</button>
+            <button type="button" data-mode="track">追蹤</button>
+          </div>
+          <button type="button" id="fsBtn" class="slot-key up" aria-label="全螢幕" title="全螢幕"></button>
         </div>
         <div class="justify-self-end font-mono text-[10px] tracking-[0.18em] uppercase text-stage-500 hidden sm:block">v.261214</div>
       </div>
@@ -1339,12 +1345,12 @@
   }
 
   let userSlot = null;
-  const SLOT_KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-  const slotCode = (key) => '0' + String(key); // '0'..'9' -> '00'..'09'
+  const SLOT_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+  const slotCode = (key) => '0' + String(key); // '1'..'9' -> '01'..'09'
   const discoveredSlots = {}; // key -> { file, ext, name }
   const localSlotFiles = {};  // key -> { file, ext, name }
   const slotOf = (key) => {
-    if (key === 'upload') return userSlot;
+    if (key === '0') return userSlot;
     return localSlotFiles[key] || discoveredSlots[key] || null;
   };
 
@@ -1386,7 +1392,7 @@
     const ext = extOf(file.name);
     if (!MODEL_EXTS.includes(ext)) return null;
     const stem = stemOf(file.name);
-    if (!/^0[0-9]$/.test(stem)) return null;
+    if (!/^0[1-9]$/.test(stem)) return null;
     const key = stem[1];
     const prev = localSlotFiles[key];
     if (prev?.file) URL.revokeObjectURL(prev.file);
@@ -1431,7 +1437,7 @@
     const ext = extOf(file.name);
     if (!MODEL_EXTS.includes(ext)) return null;
     const stem = stemOf(file.name);
-    if (!stem || /^0[0-9]$/.test(stem) || stem.length < NFC_MIN_LEN) return null;
+    if (!stem || /^0[1-9]$/.test(stem) || stem.length < NFC_MIN_LEN) return null;
     const prev = nfcLocalFiles.get(stem);
     if (prev?.file) URL.revokeObjectURL(prev.file);
     const entry = { file: URL.createObjectURL(file), name: stem, ext };
@@ -1594,7 +1600,7 @@
     if (slotCount) renderSlotHud();
     if (valid.length > 1) {
       const parts = [];
-      if (slotCount) parts.push(slotCount + ' 個 00–09 槽位');
+      if (slotCount) parts.push(slotCount + ' 個 01–09 槽位');
       if (nfcCount) parts.push(nfcCount + ' 個 NFC 模型');
       if (parts.length) toast('已登錄 ' + parts.join('、'));
     }
@@ -1608,7 +1614,7 @@
     const stem = stemOf(first.name);
     setUserModel(first, stem, ext);
     userStore('readwrite', (s) => s.put({ blob: first, name: userSlot.name, ext }, 'user')).catch(() => {});
-    await selectSlot('upload');
+    await selectSlot('0');
   }
 
   async function restoreUserModel() {
@@ -1619,15 +1625,25 @@
   }
 
   function renderSlotHud() {
+    const up = $('uploadBtn');
+    if (up) {
+      up.classList.toggle('on', currentSlot === '0');
+      up.title = '上傳 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '）';
+    }
+    const fs = $('fsBtn');
+    if (fs) {
+      if (!fsSupported) {
+        fs.style.display = 'none';
+      } else {
+        fs.style.display = '';
+        fs.title = isFullscreen() ? '離開全螢幕' : '全螢幕';
+        fs.innerHTML = isFullscreen()
+          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>'
+          : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+      }
+    }
     const hud = $('slotHud');
     hud.innerHTML = '';
-    const up = document.createElement('button');
-    up.type = 'button';
-    up.className = 'slot-key up' + (currentSlot === 'upload' ? ' on' : '');
-    up.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg>';
-    up.title = '上傳 3D 模型（' + MODEL_EXTS.map((x) => x.toUpperCase()).join('／') + '）';
-    up.addEventListener('click', openUpload);
-    hud.appendChild(up);
     for (const key of SLOT_KEYS) {
       const code = slotCode(key);
       const slot = slotOf(key) || {};
@@ -1642,18 +1658,10 @@
       btn.addEventListener('click', () => { selectSlot(key); });
       hud.appendChild(btn);
     }
-    if (fsSupported) {
-      const fs = document.createElement('button');
-      fs.type = 'button';
-      fs.className = 'slot-key up';
-      fs.title = isFullscreen() ? '離開全螢幕' : '全螢幕';
-      fs.innerHTML = isFullscreen()
-        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>'
-        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
-      fs.addEventListener('click', toggleFullscreen);
-      hud.appendChild(fs);
-    }
   }
+
+  $('uploadBtn')?.addEventListener('click', openUpload);
+  $('fsBtn')?.addEventListener('click', toggleFullscreen);
 
   const docEl = document.documentElement;
   const fsSupported = !!(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
@@ -1690,7 +1698,7 @@
 
   async function selectSlot(key) {
     if (loadingModel) return;
-    if (key !== 'upload' && !slotOf(key)?.file && SLOT_KEYS.includes(key)) {
+    if (key !== '0' && !slotOf(key)?.file && SLOT_KEYS.includes(key)) {
       const hit = await probeSlotFile(key, false);
       if (hit) {
         discoveredSlots[key] = hit;
@@ -1698,7 +1706,7 @@
       }
     }
     if (!slotOf(key)?.file) {
-      if (key === 'upload') openUpload();
+      if (key === '0') openUpload();
       else toast('找不到展品：' + slotCode(key) + '.glb');
       return;
     }
