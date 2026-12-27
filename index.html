@@ -260,11 +260,11 @@
   camera.position.set(0, 0, initialCamZ);
 
   const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const MAX_DPR = isMobile ? 1.5 : 2;
-  const SHADOW_SIZE = isMobile ? 512 : 1024;
+  const MAX_RES = 1024;
+  const SHADOW_SIZE = MAX_RES;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+  renderer.setPixelRatio(1);
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -286,13 +286,13 @@
   const hemi = new THREE.HemisphereLight(0xfff4e4, 0x261e18, 0.34);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff0d8, 3.6);
-  sun.position.set(1.45, 1.9, 1.2);
+  const sun = new THREE.DirectionalLight(0xfff0d8, 2.05);
+  sun.position.set(0.65, 1.05, 2.1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
   sun.shadow.bias = -0.0003;
-  sun.shadow.normalBias = 0.003;
-  sun.shadow.radius = isMobile ? 3.5 : 4.2;
+  sun.shadow.normalBias = 0.0025;
+  sun.shadow.radius = isMobile ? 2.4 : 3.0;
   scene.add(sun);
   scene.add(sun.target);
 
@@ -1028,7 +1028,32 @@
     return mat;
   }
 
+  function clampTextureSize(tex, maxSize = MAX_RES) {
+    if (!tex || !tex.image || tex.userData?.__clamped1024) return;
+    const img = tex.image;
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    const maxSide = Math.max(iw, ih);
+    if (maxSide <= maxSize || !iw || !ih) {
+      tex.userData = { ...(tex.userData || {}), __clamped1024: true };
+      return;
+    }
+    const scale = maxSize / maxSide;
+    const cw = Math.max(1, Math.round(iw * scale));
+    const ch = Math.max(1, Math.round(ih * scale));
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0, cw, ch);
+    tex.image = c;
+    tex.userData = { ...(tex.userData || {}), __clamped1024: true };
+    tex.needsUpdate = true;
+  }
+
   function prepareModelMeshes(model) {
+    const texKeys = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap', 'bumpMap'];
     model.traverse((obj) => {
       if (!obj.isMesh) return;
       if (Array.isArray(obj.material)) {
@@ -1041,6 +1066,7 @@
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       mats.forEach((m) => {
         if (!m) return;
+        texKeys.forEach((k) => { if (m[k]) clampTextureSize(m[k], MAX_RES); });
         if ('envMapIntensity' in m && m.envMapIntensity > 0.45) m.envMapIntensity = 0.45;
         if (m.shadowSide == null) m.shadowSide = THREE.DoubleSide;
       });
@@ -1071,12 +1097,12 @@
   }
 
   function updateSunForModel(maxDim) {
-    const shadowSpan = maxDim * 1.45;
-    sun.position.set(maxDim * 1.45, maxDim * 1.9, maxDim * 1.2);
+    const shadowSpan = maxDim * 1.25;
+    sun.position.set(maxDim * 0.65, maxDim * 1.05, maxDim * 2.1);
     sun.target.position.set(0, 0, 0);
     sun.target.updateMatrixWorld();
     sun.shadow.bias = -0.0003;
-    sun.shadow.normalBias = maxDim * 0.0018;
+    sun.shadow.normalBias = maxDim * 0.0015;
     sun.shadow.camera.near = maxDim * 0.1;
     sun.shadow.camera.far = maxDim * 8;
     sun.shadow.camera.left = -shadowSpan;
@@ -1940,7 +1966,9 @@
     const h = Math.max(1, box.height);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h, true);
+    const effDpr = Math.min(window.devicePixelRatio || 1, MAX_RES / Math.max(w, h, 1));
+    renderer.setPixelRatio(effDpr);
+    renderer.setSize(w, h, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     const prevZ = initialCamZ;
