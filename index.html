@@ -940,6 +940,8 @@
   function applySliceOffset(rig, slice, offset) {
     slice.curOffset = offset;
     if (rig.isNative) {
+      slice.group.userData.__stageOffset = offset;
+      slice.group.userData.__stageAxis = slice.slideVec;
       slice.group.position.copy(slice.origPos).addScaledVector(slice.slideVec, offset);
     } else {
       slice.group.position.y = offset;
@@ -1179,8 +1181,6 @@
   const WOBBLE_RATIO = 0.30;
   const WOBBLE_POS_AMP = 0.0085;
   const WOBBLE_ROT_AMP = 0.009;
-  const WOBBLE_FADE_SEC = 0.9;
-  let wobbleWeight = 0;
   let wobbleShadowTick = 0;
   let wobbleSampleCanvas = null;
   let wobbleSampleCtx = null;
@@ -1315,51 +1315,46 @@
     return rig;
   }
 
-  function resetModelWobble(model) {
-    const rig = model?.userData?.__wobbleRig;
-    if (!rig) return;
-    for (let i = 0; i < rig.items.length; i++) {
-      const it = rig.items[i];
-      it.obj.position.copy(it.origPos);
-      it.obj.rotation.z = it.origRotZ;
+  function tickWobble(t) {
+    let active = false;
+    for (let m = 0; m < modelRoot.children.length; m++) {
+      const model = modelRoot.children[m];
+      if (!model || !model.visible || model.userData.__isSliceRig) continue;
+      const rig = model.userData.__wobbleRig;
+      if (!rig || !rig.items.length) continue;
+      active = true;
+      const basePos = rig.maxDim * WOBBLE_POS_AMP;
+      const baseRot = WOBBLE_ROT_AMP;
+      for (let i = 0; i < rig.items.length; i++) {
+        const it = rig.items[i];
+        const ampP = basePos * it.ampScale;
+        const ampR = baseRot * it.ampScale;
+        const nx = smoothNoise(t * 0.68 + it.phaseX) * ampP;
+        const ny = smoothNoise(t * 0.82 + it.phaseY) * ampP * 1.2;
+        const rz = smoothNoise(t * 0.54 + it.phaseR) * ampR;
+        const c = Math.cos(rz);
+        const s = Math.sin(rz);
+        const px = it.pivotX;
+        const py = it.pivotY;
+        const pivDx = px * (1 - c) + py * s;
+        const pivDy = py * (1 - c) - px * s;
+        it.obj.position.copy(it.origPos);
+        const stageOff = it.obj.userData.__stageOffset;
+        const stageAxis = it.obj.userData.__stageAxis;
+        if (stageOff && stageAxis) {
+          it.obj.position.addScaledVector(stageAxis, stageOff);
+        }
+        it.obj.position
+          .addScaledVector(it.axisX, nx + pivDx)
+          .addScaledVector(it.axisY, ny + pivDy);
+        it.obj.rotation.z = it.origRotZ + rz;
+      }
     }
-  }
-
-  function tickWobble(dt, t) {
-    const model = modelRoot.children.find((c) => !c.userData.__isSliceRig && c.visible);
-    const rig = model?.userData?.__wobbleRig;
-    if (!rig || !rig.items.length) return false;
-    if (wobbleWeight < 1) {
-      wobbleWeight = Math.min(1, wobbleWeight + dt / WOBBLE_FADE_SEC);
-    }
-    const w = easeOutCubic(wobbleWeight);
-    const basePos = rig.maxDim * WOBBLE_POS_AMP * w;
-    const baseRot = WOBBLE_ROT_AMP * w;
-    for (let i = 0; i < rig.items.length; i++) {
-      const it = rig.items[i];
-      const ampP = basePos * it.ampScale;
-      const ampR = baseRot * it.ampScale;
-      const nx = smoothNoise(t * 0.68 + it.phaseX) * ampP;
-      const ny = smoothNoise(t * 0.82 + it.phaseY) * ampP * 1.2;
-      const rz = smoothNoise(t * 0.54 + it.phaseR) * ampR;
-      const c = Math.cos(rz);
-      const s = Math.sin(rz);
-      const px = it.pivotX;
-      const py = it.pivotY;
-      const pivDx = px * (1 - c) + py * s;
-      const pivDy = py * (1 - c) - px * s;
-      it.obj.position.copy(it.origPos)
-        .addScaledVector(it.axisX, nx + pivDx)
-        .addScaledVector(it.axisY, ny + pivDy);
-      it.obj.rotation.z = it.origRotZ + rz;
-    }
-    return true;
+    return active;
   }
 
   function beginStageTransition(fromModel) {
     console.info('[3DExhibit]', STAGE_BUILD);
-    wobbleWeight = 0;
-    if (fromModel) resetModelWobble(fromModel);
     return new Promise((resolve) => {
       const fx = {
         active: true,
@@ -1446,7 +1441,6 @@
     const done = fx.resolve;
     fx.active = false;
     stageFx = null;
-    wobbleWeight = 0;
     markDirty(true);
     if (done) done();
   }
@@ -2526,9 +2520,8 @@
       camera.lookAt(lookAt);
     }
 
-    let wobbleActive = false;
     if (fxActive) tickStage(dt);
-    else wobbleActive = tickWobble(dt, t);
+    const wobbleActive = tickWobble(t);
 
     const rotChanged = Math.abs(modelRoot.rotation.y - prevRotY) > 1e-4 || Math.abs(modelRoot.rotation.x - prevRotX) > 1e-4;
     const camChanged = Math.abs(camera.position.x - prevCamX) > 1e-4 || Math.abs(camera.position.y - prevCamY) > 1e-4 || Math.abs(camera.position.z - prevCamZ) > 1e-4;
